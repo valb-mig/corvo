@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use corvo_domain::{Chat, End, Entry, Message, Run, Status, Step, StepKind, ago, tally};
 use corvo_ui::agent::{AgentLogo, Sign, diff_lines, step_glyph};
 use corvo_ui::drawer::Drawer;
 use corvo_ui::field;
+use corvo_ui::file_icon::FolderIcon;
 use corvo_ui::spinner::Spinner;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -340,7 +341,15 @@ impl ChatWindow {
                 )
                 .into_any_element()
         } else {
-            status(chat, cx)
+            h_flex()
+                .gap_1p5()
+                .min_w_0()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(folder(chat.project()))
+                .child("·")
+                .child(div().flex_1().min_w_0().child(status(chat, cx)))
+                .into_any_element()
         };
 
         let menu = {
@@ -461,6 +470,7 @@ impl ChatWindow {
             n => format!("{n} turns"),
         });
         let title = chat.map_or_else(|| "New chat".to_owned(), |chat| chat.title().to_owned());
+        let place = chat.map_or_else(|| (self.project)(cx), |chat| chat.project().to_path_buf());
 
         let body: AnyElement = match chat.filter(|chat| chat.turns() > 0) {
             Some(chat) => self.thread(chat, agents, &view, cx).into_any_element(),
@@ -506,6 +516,17 @@ impl ChatWindow {
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(title),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(6.))
+                            .bg(theme.muted)
+                            .text_xs()
+                            .text_color(theme.foreground)
+                            .child(folder(&place)),
                     )
                     .child(
                         div()
@@ -1252,6 +1273,19 @@ fn status(chat: &Chat, cx: &App) -> AnyElement {
             .child(div().truncate().child(one_line(&reply.summary())))
             .into_any_element(),
     }
+}
+
+// The folder a chat works in, by its name: one of the projects, or a worktree of one.
+fn folder(path: &Path) -> impl IntoElement + use<> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    h_flex()
+        .flex_shrink_0()
+        .gap_1()
+        .child(FolderIcon::new(name.clone()).size(px(12.)))
+        .child(name)
 }
 
 fn group(name: &str, cx: &App) -> impl IntoElement + use<> {
