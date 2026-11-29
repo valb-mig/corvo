@@ -103,7 +103,7 @@ pub struct Shell {
     git: Entity<GitWindow>,
     gitting: bool,
     // The terminals of the workspace, in a window that takes turns with the others over the home,
-    // and the scripts of the project in front, which the status bar runs in them.
+    // and the scripts of every project linked, which the status bar runs in them.
     terminals: Entity<Terminals>,
     terming: bool,
     scripts: Entity<Scripts>,
@@ -425,24 +425,30 @@ impl Shell {
         )
     }
 
-    // Reads the scripts of the project in front off the main thread, showing those read before
-    // meanwhile.
+    // Reads the scripts of every project linked off the main thread, showing those read before
+    // meanwhile; projects with none are left out.
     fn read_scripts(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
-            self.scripts.update(cx, |scripts, cx| scripts.clear(cx));
-            return;
-        };
+        let linked = self.linked(cx);
         let task = cx.background_executor().spawn({
-            let root = root.clone();
-            async move { scripts(&LocalFs, &root) }
+            let linked = linked.clone();
+            async move {
+                linked
+                    .into_iter()
+                    .map(|root| {
+                        let found = scripts(&LocalFs, &root);
+                        (root, found)
+                    })
+                    .filter(|(_, found)| !found.is_empty())
+                    .collect::<Vec<_>>()
+            }
         });
         cx.spawn(async move |this, cx| {
             let found = task.await;
             this.update(cx, |this, cx| {
-                // The project in front may have changed while they were read.
-                if this.bench.read(cx).project() == Some(root.as_path()) {
+                // The projects linked may have changed while they were read.
+                if this.linked(cx) == linked {
                     this.scripts
-                        .update(cx, |scripts, cx| scripts.set(root, found, cx));
+                        .update(cx, |scripts, cx| scripts.set(found, cx));
                 }
             })
             .ok();
@@ -881,19 +887,22 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            scripts::Event::Run(script) => {
+            scripts::Event::Run(root, script) => {
                 self.scripting = false;
-                self.run_script(script, window, cx);
+                self.run_script(root, script, window, cx);
             }
         }
     }
 
-    fn run_script(&mut self, script: &Script, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.scripts.read(cx).root().map(Path::to_path_buf) else {
-            return;
-        };
+    fn run_script(
+        &mut self,
+        root: &Path,
+        script: &Script,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.terminals
-            .update(cx, |terminals, cx| terminals.run(script, &root, window, cx));
+            .update(cx, |terminals, cx| terminals.run(script, root, window, cx));
         self.show_terminal(window, cx);
     }
 
@@ -1402,14 +1411,7 @@ impl Shell {
         let body = self.terminals.clone().into_any_element();
         let offers = self.paletting.then(|| {
             let query = self.palette.read(cx).query(cx).to_string();
-            let scripts = self.scripts.read(cx);
-            palette::terminals(
-                &self.terminals,
-                scripts.scripts(),
-                scripts.root(),
-                &query,
-                cx,
-            )
+            palette::terminals(&self.terminals, self.scripts.read(cx).all(), &query, cx)
         });
         let ask = ("Find a terminal or run a script", offers);
         self.window("terminal", bar, body, ask, Self::close_terminal, cx)
@@ -1640,10 +1642,11 @@ impl Shell {
         )
     }
 
-    // The scripts of the project in front, when it has some; a click lists them, and a pick runs
-    // one in a terminal. Opened, they are read again, for what changed meanwhile.
+    // The scripts of the projects linked, when some have any; a click lists them under each
+    // project, and a pick runs one in a terminal. Opened, they are read again, for what changed
+    // meanwhile.
     fn scripts_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.scripts.read(cx).scripts().is_empty() {
+        if self.scripts.read(cx).all().is_empty() {
             return None;
         }
         let shell = cx.entity().downgrade();

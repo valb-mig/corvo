@@ -255,12 +255,11 @@ pub fn home(
         .collect()
 }
 
-// The terminal window's: a new terminal, the terminals by name, then the scripts of the project
-// in front, each run in a terminal of its own.
+// The terminal window's: a new terminal, the terminals by name, then the scripts of every
+// project, each run in a terminal of its own.
 pub fn terminals(
     terminals: &Entity<Terminals>,
-    scripts: &[Script],
-    root: Option<&Path>,
+    scripts: &[(PathBuf, Vec<Script>)],
     query: &str,
     cx: &App,
 ) -> Vec<Offer> {
@@ -285,16 +284,24 @@ pub fn terminals(
         });
         offers.push(offer.detail(detail));
     }
-    let Some(root) = root else {
-        return offers;
-    };
-    for script in scripts {
+    for (root, script) in scripts
+        .iter()
+        .flat_map(|(root, scripts)| scripts.iter().map(move |script| (root, script)))
+    {
         let label = format!("Run {}", script.name());
-        if !finds(query, &format!("{label} {}", script.command())) {
+        let project = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !finds(query, &format!("{label} {project} {}", script.command())) {
             continue;
         }
-        let (run, script, root) = (terminals.clone(), script.clone(), root.to_path_buf());
-        let detail = format!("{} · {}", script.source(), script.command().trim_end());
+        let (run, script, root) = (terminals.clone(), script.clone(), root.clone());
+        let detail = format!(
+            "{project} · {} · {}",
+            script.source(),
+            script.command().trim_end()
+        );
         let offer = Offer::new(Glyph::Play, label, move |window, cx| {
             run.update(cx, |terminals, cx| {
                 terminals.run(&script, &root, window, cx)
