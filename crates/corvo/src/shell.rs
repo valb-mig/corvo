@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use corvo_domain::server::Registry;
 use corvo_domain::{
-    Chats, Script, Share, Status, Uuid, Workbench, Workspaces, agents, languages, scripts,
+    Anatomy, Chats, Script, Share, Status, Uuid, Workbench, Workspaces, agents, anatomy, languages,
+    scripts,
 };
 use corvo_fs::{JsonChats, JsonOptions, LocalFs};
 use corvo_git::GitCli;
 use corvo_lsp::{Hub, Note};
 use corvo_ui::drawer::{self, Drawer};
+use corvo_ui::framework_icon::{self, FrameworkIcon};
 use corvo_ui::keys::{
     Dismiss, FindInFiles, GitBranches, GitChanges, GitConflicts, GitHistory, GitNextRepo,
     GitPreviousRepo, GitStash, GitWorktrees, OpenPalette, Save, ShowChat, ShowCode, ShowGit,
@@ -89,6 +91,8 @@ pub struct Shell {
     // The languages of each project looked over, and the panel listing those of the project in
     // front.
     tongues: HashMap<PathBuf, Vec<Share>>,
+    // What each project is made of past its languages, read with them.
+    anatomies: HashMap<PathBuf, Anatomy>,
     stack: Entity<Stack>,
     stacking: bool,
     // The chats of the workspace: the agent bar always over the content, and the chat window,
@@ -293,6 +297,7 @@ impl Shell {
             hidden,
             hiding: false,
             tongues: HashMap::new(),
+            anatomies: HashMap::new(),
             stack,
             stacking: false,
             agents,
@@ -458,8 +463,8 @@ impl Shell {
         .detach();
     }
 
-    // Counts the languages of the project in front off the main thread, showing what was counted
-    // before meanwhile.
+    // Counts the languages of the project in front off the main thread, and reads what it is made
+    // of, showing what was read before meanwhile.
     fn weigh(&mut self, cx: &mut Context<Self>) {
         self.restack(cx);
         let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
@@ -467,12 +472,13 @@ impl Shell {
         };
         let task = cx.background_executor().spawn({
             let root = root.clone();
-            async move { languages(&LocalFs, &root) }
+            async move { (languages(&LocalFs, &root), anatomy(&LocalFs, &root)) }
         });
         cx.spawn(async move |this, cx| {
-            let shares = task.await;
+            let (shares, anatomy) = task.await;
             this.update(cx, |this, cx| {
-                this.tongues.insert(root, shares);
+                this.tongues.insert(root.clone(), shares);
+                this.anatomies.insert(root, anatomy);
                 this.restack(cx);
                 cx.notify();
             })
@@ -482,14 +488,19 @@ impl Shell {
     }
 
     fn restack(&mut self, cx: &mut Context<Self>) {
-        let shares = self
-            .bench
-            .read(cx)
-            .project()
+        let front = self.bench.read(cx).project().map(Path::to_path_buf);
+        let shares = front
+            .as_deref()
             .and_then(|root| self.tongues.get(root))
             .cloned()
             .unwrap_or_default();
-        self.stack.update(cx, |stack, cx| stack.set(shares, cx));
+        let anatomy = front
+            .as_deref()
+            .and_then(|root| self.anatomies.get(root))
+            .cloned()
+            .unwrap_or_default();
+        self.stack
+            .update(cx, |stack, cx| stack.set(shares, anatomy, cx));
     }
 
     fn chart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1674,8 +1685,16 @@ impl Shell {
     }
 
     // The logos of the main languages of the shown project; a click lists them all, named.
-    fn stack_item(&self, shares: &[Share], cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    // What the project in front is built on: its framework, then its languages, most files
+    // first.
+    fn stack_item(
+        &self,
+        framework: Option<&'static str>,
+        shares: &[Share],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         const SHOWN: usize = 3;
+        let line = cx.theme().border;
         let shell = cx.entity().downgrade();
         let mut item = Popup::new("stack", "", self.stack.clone())
             .anchor(gpui_kit::Anchor::BottomRight)
@@ -1688,6 +1707,16 @@ impl Shell {
                     })
                     .ok();
             });
+        if let Some(framework) = framework {
+            item = item.child(FrameworkIcon::new(framework).size(gpui_kit::px(14.)));
+            // With no logo for it, its name says which it is.
+            if framework_icon::logo(framework).is_none() {
+                item = item.child(framework);
+            }
+            if !shares.is_empty() {
+                item = item.child(div().w(gpui_kit::px(1.)).h(gpui_kit::px(12.)).bg(line));
+            }
+        }
         for share in shares.iter().take(SHOWN) {
             item = item.child(LanguageIcon::new(share.name()).size(gpui_kit::px(14.)));
         }
@@ -1769,16 +1798,20 @@ impl Render for Shell {
         if let Some(item) = self.scripts_item(cx) {
             status = status.item(item);
         }
-        if let Some(shares) = self
-            .bench
-            .read(cx)
-            .project()
+        let front = self.bench.read(cx).project().map(Path::to_path_buf);
+        let framework = front
+            .as_deref()
+            .and_then(|root| self.anatomies.get(root))
+            .and_then(|anatomy| anatomy.frameworks().first().copied());
+        let shares = front
+            .as_deref()
             .and_then(|root| self.tongues.get(root))
-            .filter(|shares| !shares.is_empty())
-        {
+            .cloned()
+            .unwrap_or_default();
+        if framework.is_some() || !shares.is_empty() {
             status = status
                 .item(div().flex_1())
-                .item(self.stack_item(shares, cx));
+                .item(self.stack_item(framework, &shares, cx));
         }
 
         v_flex()

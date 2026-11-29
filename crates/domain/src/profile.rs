@@ -4,14 +4,16 @@ use std::path::Path;
 
 use crate::port::Fs;
 use crate::server::Registry;
-use crate::{Node, Share, census, scan, stack};
+use crate::{Node, Share, census, frameworks, scan, stack};
 
 // What the list of workspaces tells of a linked project, read off the main thread: whether its
-// folder is still there, its stack, and the languages it is written in.
+// folder is still there, its stack, the framework it is built on, and the languages it is
+// written in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     missing: bool,
     stamps: Vec<Stamp>,
+    frameworks: Vec<&'static str>,
     shares: Vec<Share>,
     whole: bool,
 }
@@ -24,6 +26,11 @@ impl Profile {
 
     pub fn stamps(&self) -> &[Stamp] {
         &self.stamps
+    }
+
+    // The framework that shapes the project most, none when its manifests name none.
+    pub fn framework(&self) -> Option<&'static str> {
+        self.frameworks.first().copied()
     }
 
     // Most files first.
@@ -79,6 +86,7 @@ pub fn profile(fs: &dyn Fs, root: &Path, registry: &Registry) -> Profile {
     Profile {
         missing: false,
         stamps: stamps(fs, &children, registry),
+        frameworks: frameworks(fs, root),
         shares: census.shares,
         whole: census.whole,
     }

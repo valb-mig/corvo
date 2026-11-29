@@ -1,4 +1,5 @@
 mod agent;
+mod anatomy;
 mod arrangement;
 mod atlas;
 mod chat;
@@ -6,11 +7,14 @@ mod chats;
 mod content;
 mod database;
 mod doc;
+mod docker;
 mod excerpt;
+mod framework;
 mod git;
 mod history;
 mod lang;
 mod languages;
+mod manifest;
 mod node;
 mod op;
 mod patch;
@@ -32,6 +36,7 @@ pub mod port;
 pub mod server;
 
 pub use agent::{AgentSpec, Choice, Options, Pick, agents};
+pub use anatomy::{Anatomy, anatomy};
 pub use arrangement::{Arrangement, Group, Mark};
 pub use atlas::{Atlas, Place, stack};
 pub use chat::{
@@ -42,13 +47,16 @@ pub use chats::Chats;
 pub use content::Content;
 pub use database::{Engine, Usage, survey};
 pub use doc::Doc;
+pub use docker::{Docker, Service, docker};
 pub use excerpt::{Mention, mentions, span};
+pub use framework::{built_on, frameworks};
 pub use git::{Change, Changed, Doing, Hunk, Mark as HunkMark, Moved, Repo, Stage, Sync, hunks};
 pub use history::{
     Commit, Detail, FileStat, Holders, Log, RefName, Row, Scope as LogScope, graph, totals,
 };
 pub use lang::Lang;
 pub use languages::{Census, Share, census, language, languages};
+pub use manifest::{Manifest, Package, manifests};
 pub use node::{Kind, Node};
 pub use op::{Op, Reset};
 pub use patch::{Patch, PatchHunk};

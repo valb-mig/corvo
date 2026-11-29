@@ -3,10 +3,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use corvo_domain::{
-    Atlas, Group, Item, Moved, Node, Pile, Place, Weights, Workbench, bytes, column, owner, weigh,
+    Atlas, Group, Item, Moved, Node, Pile, Place, Weights, Workbench, bytes, column, frameworks,
+    owner, weigh,
 };
 use corvo_fs::LocalFs;
 use corvo_ui::file_icon::{FileIcon, FolderIcon};
+use corvo_ui::framework_icon::{self, FrameworkIcon};
 use corvo_ui::git::tint;
 use corvo_ui::graph::{self, Branch, Camera, Card, Graph, Submenu};
 use corvo_ui::{field, notice, path};
@@ -68,6 +70,9 @@ pub struct Overview {
     // How much the folders of each project hold, by project, read off the main thread; a project
     // read again while it is being read is read once more after.
     weights: HashMap<PathBuf, Weights>,
+    // The framework each project is built on, read with its weights; none for a project whose
+    // manifests name none.
+    frameworks: HashMap<PathBuf, &'static str>,
     weighing: HashSet<PathBuf>,
     again: HashSet<PathBuf>,
     camera: Camera,
@@ -89,6 +94,7 @@ impl Overview {
             bench,
             repos,
             weights: HashMap::new(),
+            frameworks: HashMap::new(),
             weighing: HashSet::new(),
             again: HashSet::new(),
             camera: Camera::default(),
@@ -110,7 +116,7 @@ impl Overview {
         self.weigh(projects.to_vec(), cx);
     }
 
-    // Reads again how much the folders of these projects hold.
+    // Reads again how much the folders of these projects hold, and what each is built on.
     fn weigh(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         for project in projects {
             if !self.weighing.insert(project.clone()) {
@@ -120,12 +126,16 @@ impl Overview {
             let root = project.clone();
             let task = cx
                 .background_executor()
-                .spawn(async move { weigh(&LocalFs, &root) });
+                .spawn(async move { (weigh(&LocalFs, &root), frameworks(&LocalFs, &root)) });
             cx.spawn(async move |this, cx| {
-                let weights = task.await;
+                let (weights, found) = task.await;
                 this.update(cx, |this, cx| {
                     this.weighing.remove(&project);
                     this.weights.insert(project.clone(), weights);
+                    match found.first() {
+                        Some(framework) => this.frameworks.insert(project.clone(), framework),
+                        None => this.frameworks.remove(&project),
+                    };
                     if this.again.remove(&project) {
                         this.weigh(vec![project], cx);
                     }
@@ -505,10 +515,20 @@ impl Overview {
         if let Some(change) = self.repos.read(cx).change_of(path) {
             card = card.tint(tint(change, cx), !node.is_dir());
         }
+        // A project shows the framework it is built on in place of the folder, with its name
+        // beside it when there is no logo for it.
+        let framework = self.frameworks.get(path).copied();
+        if let Some(framework) = framework {
+            card = card.icon(move |size| FrameworkIcon::new(framework).size(size));
+            if framework_icon::logo(framework).is_none() {
+                card = card.badge(framework);
+            }
+        }
         if node.is_dir() {
-            card = card
-                .icon(move |size| FolderIcon::new(name.clone()).open(open).size(size))
-                .folder(whereabouts(atlas, path), self.size(atlas, path));
+            if framework.is_none() {
+                card = card.icon(move |size| FolderIcon::new(name.clone()).open(open).size(size));
+            }
+            card = card.folder(whereabouts(atlas, path), self.size(atlas, path));
             if let Some(children) = atlas.children(path) {
                 card = card.meta(summary(children));
             }
