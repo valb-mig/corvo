@@ -91,6 +91,19 @@ impl Tab {
         }
     }
 
+    // What the panel floating on the right of this screen lists, said on the button of the
+    // window's bar; the conflicts have none.
+    pub fn panel(self) -> Option<&'static str> {
+        Some(match self {
+            Tab::Changes => "Changed files (Ctrl+B)",
+            Tab::History => "Commits (Ctrl+B)",
+            Tab::Branches => "Branches and tags (Ctrl+B)",
+            Tab::Stash => "Stashes (Ctrl+B)",
+            Tab::Worktrees => "Worktrees (Ctrl+B)",
+            Tab::Conflicts => return None,
+        })
+    }
+
     // What the window's palette finds on this screen.
     pub fn ask(self) -> &'static str {
         match self {
@@ -140,8 +153,11 @@ impl Ctx {
 pub struct GitWindow {
     ctx: Ctx,
     tab: Tab,
-    // The repository shown; the first one until another is picked.
+    // The repository shown: the one the project in front is in, or the first one, until another
+    // is picked.
     root: Option<PathBuf>,
+    // The project come in front, whose repository is shown as soon as git has read it.
+    follow: Option<PathBuf>,
     changes: Entity<Changes>,
     history: Entity<History>,
     branches: Entity<Branches>,
@@ -172,6 +188,7 @@ impl GitWindow {
             ctx,
             tab: Tab::Changes,
             root: None,
+            follow: None,
             changes,
             history,
             branches,
@@ -220,9 +237,30 @@ impl GitWindow {
         cx.notify();
     }
 
+    // The project in front changed: the repository it is in is shown, as soon as git has read it.
+    pub fn follow(&mut self, project: PathBuf, cx: &mut Context<Self>) {
+        let before = self.root.clone();
+        self.follow = Some(project);
+        self.settle(cx);
+        if self.root != before {
+            self.load(self.tab, cx);
+            cx.notify();
+        }
+    }
+
     // Keeps the repository shown one that is there, and the screen one there is.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let repos = self.ctx.repos.read(cx).repos();
+        let repos = self.ctx.repos.read(cx);
+        if let Some(root) = self
+            .follow
+            .as_deref()
+            .and_then(|project| repos.repo_of(project))
+            .map(|repo| repo.root().to_path_buf())
+        {
+            self.root = Some(root);
+            self.follow = None;
+        }
+        let repos = repos.repos();
         let still = self
             .root
             .as_deref()
@@ -257,6 +295,8 @@ impl GitWindow {
     }
 
     pub fn pick_repo(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        // Picked by hand: the project in front no longer has a say until it changes.
+        self.follow = None;
         if self.root.as_ref() == Some(&root) {
             return;
         }
@@ -286,19 +326,32 @@ impl GitWindow {
         self.pick_repo(root, cx);
     }
 
-    // Only the changes have a panel, the list of files floating on the right.
+    // Whether the list of the screen shown floats open on the right.
     pub fn has_panel(&self, cx: &App) -> bool {
-        self.tab == Tab::Changes && self.changes.read(cx).has_panel()
+        match self.tab {
+            Tab::Changes => self.changes.read(cx).has_panel(),
+            Tab::History => self.history.read(cx).has_panel(),
+            Tab::Branches => self.branches.read(cx).has_panel(),
+            Tab::Stash => self.stashes.read(cx).has_panel(),
+            Tab::Worktrees => self.worktrees.read(cx).has_panel(),
+            Tab::Conflicts => false,
+        }
     }
 
-    // Opens the list of changed files, or closes it; tells whether it is open now.
+    // Opens the list of the screen shown, or closes it; tells whether it is open now. The
+    // conflicts have none: it goes to the changes.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.tab != Tab::Changes {
-            self.show_tab(Tab::Changes, cx);
-            return true;
+        match self.tab {
+            Tab::Changes => self.changes.update(cx, |view, cx| view.toggle_panel(cx)),
+            Tab::History => self.history.update(cx, |view, cx| view.toggle_panel(cx)),
+            Tab::Branches => self.branches.update(cx, |view, cx| view.toggle_panel(cx)),
+            Tab::Stash => self.stashes.update(cx, |view, cx| view.toggle_panel(cx)),
+            Tab::Worktrees => self.worktrees.update(cx, |view, cx| view.toggle_panel(cx)),
+            Tab::Conflicts => {
+                self.show_tab(Tab::Changes, cx);
+                true
+            }
         }
-        self.changes
-            .update(cx, |changes, cx| changes.toggle_panel(cx))
     }
 
     // Shows a changed file's patch.

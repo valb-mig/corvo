@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use corvo_domain::{Branch, Op, Refs, Tag};
+use corvo_ui::drawer::{self, Drawer};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -17,6 +18,9 @@ use super::parts::{apart, ask_name, badge, group, note, pill, row};
 use super::{Ctx, Tab};
 use crate::palette::{Offer, finds};
 
+// How wide the list of branches and tags floats on the right.
+const PANEL: f32 = 360.;
+
 // What is picked on the list.
 #[derive(Clone, PartialEq, Eq)]
 enum Pick {
@@ -24,8 +28,9 @@ enum Pick {
     Tag(String),
 }
 
-// The branches of the repository shown, here and on its remotes, and its tags; the branch picked
-// set against a base, the branch checked out by default, as a pull request would show it.
+// The branch picked in the middle, set against a base, the branch checked out by default, as a
+// pull request would show it; and floating on the right the branches of the repository shown,
+// here and on its remotes, and its tags.
 pub struct Branches {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -35,6 +40,7 @@ pub struct Branches {
     // What the branch picked is set against; the branch checked out when none was chosen.
     base: Option<String>,
     compare: Entity<Compare>,
+    panel: bool,
     _reading: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -59,9 +65,20 @@ impl Branches {
             picked: None,
             base: None,
             compare,
+            panel: true,
             _reading: None,
             _subs: subs,
         }
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.panel
+    }
+
+    pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        self.panel = !self.panel;
+        cx.notify();
+        self.panel
     }
 
     pub fn show(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -586,6 +603,7 @@ impl Branches {
             .flex_shrink_0()
             .gap_2p5()
             .px_4()
+            .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
             .py_3()
             .border_b_1()
             .border_color(theme.border)
@@ -654,39 +672,33 @@ impl Render for Branches {
         } else {
             note("Pick a branch.", cx)
         };
-        h_flex()
-            .size_full()
-            .child(
-                v_flex()
-                    .w(px(360.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .h(px(40.))
-                            .px_2()
-                            .gap_1p5()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(border)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .child(Input::new(&self.filter).small().cleanable(true)),
-                            )
-                            .child(new),
-                    )
-                    .child(
-                        div()
-                            .id("git-branch-list")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(self.list(cx)),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(body))
+        let panel = self.panel.then(|| {
+            Drawer::new("git-branch-panel")
+                .width(PANEL)
+                .child(
+                    h_flex()
+                        .h(px(40.))
+                        .px_2()
+                        .gap_1p5()
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(Input::new(&self.filter).small().cleanable(true)),
+                        )
+                        .child(new),
+                )
+                .child(
+                    div()
+                        .id("git-branch-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.list(cx)),
+                )
+        });
+        div().relative().size_full().child(body).children(panel)
     }
 }

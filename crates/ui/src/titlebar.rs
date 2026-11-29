@@ -3,19 +3,20 @@ use std::rc::Rc;
 use gpui_kit::component::{ActiveTheme as _, IconName, h_flex};
 use gpui_kit::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::button::Button;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The bar on top of the window: what it holds on the left, its title in the middle, and the
-// window's buttons on the right.
+// The bar on top of the window: what it holds on the left, its title in the middle with what
+// sits beside it, and the window's buttons on the right.
 #[derive(IntoElement)]
 pub struct TitleBar {
     children: Vec<AnyElement>,
-    title: Option<SharedString>,
+    title: Option<AnyElement>,
+    beside: Option<AnyElement>,
     on_close: Option<Handler>,
 }
 
@@ -24,13 +25,21 @@ impl TitleBar {
         Self {
             children: Vec::new(),
             title: None,
+            beside: None,
             on_close: None,
         }
     }
 
-    // The words in the middle of the bar.
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
-        self.title = Some(title.into());
+    // What sits in the middle of the bar: words, or a button opening a menu.
+    pub fn title(mut self, title: impl IntoElement) -> Self {
+        self.title = Some(title.into_any_element());
+        self
+    }
+
+    // What sits beside the title, after a slash, as a path goes on: what is open inside what the
+    // title names.
+    pub fn beside(mut self, element: Option<impl IntoElement>) -> Self {
+        self.beside = element.map(IntoElement::into_any_element);
         self
     }
 
@@ -126,13 +135,24 @@ impl RenderOnce for TitleBar {
                     .px_2()
                     .children(self.children),
             )
-            .children(self.title.map(|title| {
-                div()
+            .child(
+                h_flex()
                     .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(title)
-            }))
+                    .gap_1()
+                    .children(self.title.map(|title| {
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title)
+                    }))
+                    .children(self.beside.map(|beside| {
+                        h_flex()
+                            .gap_1()
+                            .child(div().text_color(cx.theme().muted_foreground).child("/"))
+                            .child(beside)
+                    })),
+            )
             .child(buttons)
     }
 }

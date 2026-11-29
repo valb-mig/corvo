@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use corvo_domain::{FileStat, Op, Stash, totals};
+use corvo_ui::drawer::{self, Drawer};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -17,9 +18,13 @@ use super::Ctx;
 use super::parts::{PatchView, ago_text, ask_name, group, lines, note, pill, stat_row};
 use crate::palette::{Offer, finds};
 
-// The work put aside in the repository shown: each stash with what it was saved as, where and
-// when, and the one picked opened with its files and patch, to apply, pop, drop or turn into a
-// branch. Stash changes puts aside what changed now, with a message.
+// How wide the list of stashes floats on the right.
+const PANEL: f32 = 380.;
+
+// The work put aside in the repository shown: the stash picked in the middle, with its files and
+// patch, to apply, pop, drop or turn into a branch; and floating on the right each stash with
+// what it was saved as, where and when. Stash changes puts aside what changed now, with a
+// message.
 pub struct Stashes {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -33,6 +38,7 @@ pub struct Stashes {
     message: Entity<InputState>,
     untracked: bool,
     keep_index: bool,
+    panel: bool,
     _reading: Option<Task<()>>,
     _opening: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -55,10 +61,21 @@ impl Stashes {
             message,
             untracked: true,
             keep_index: false,
+            panel: true,
             _reading: None,
             _opening: None,
             _subs: subs,
         }
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.panel
+    }
+
+    pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        self.panel = !self.panel;
+        cx.notify();
+        self.panel
     }
 
     pub fn show(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -373,6 +390,7 @@ impl Stashes {
                     .flex_shrink_0()
                     .gap_2()
                     .px_4()
+                    .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
@@ -483,54 +501,48 @@ impl Render for Stashes {
         let form = saving.then(|| self.form(cx));
         let list = self.list(cx);
         let detail = self.detail(cx);
-        h_flex()
-            .size_full()
-            .child(
-                v_flex()
-                    .w(px(380.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .h(px(40.))
-                            .px_3()
-                            .gap_2()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(border)
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Stash"))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(self.stashes.len().to_string()),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                Button::new("git-stash-open")
-                                    .outline()
-                                    .small()
-                                    .icon(Glyph::Archive)
-                                    .label("Stash changes")
-                                    .selected(saving)
-                                    .on_click(move |_, window, cx| {
-                                        view.update(cx, |this, cx| this.toggle_saving(window, cx))
-                                            .ok();
-                                    }),
-                            ),
-                    )
-                    .children(form)
-                    .child(
-                        div()
-                            .id("git-stash-list")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(list),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(detail))
+        let panel = self.panel.then(|| {
+            Drawer::new("git-stash-panel")
+                .width(PANEL)
+                .child(
+                    h_flex()
+                        .h(px(40.))
+                        .px_3()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(div().font_weight(FontWeight::MEDIUM).child("Stash"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(self.stashes.len().to_string()),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            Button::new("git-stash-open")
+                                .outline()
+                                .small()
+                                .icon(Glyph::Archive)
+                                .label("Stash changes")
+                                .selected(saving)
+                                .on_click(move |_, window, cx| {
+                                    view.update(cx, |this, cx| this.toggle_saving(window, cx))
+                                        .ok();
+                                }),
+                        ),
+                )
+                .children(form)
+                .child(
+                    div()
+                        .id("git-stash-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(list),
+                )
+        });
+        div().relative().size_full().child(detail).children(panel)
     }
 }

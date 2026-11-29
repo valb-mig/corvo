@@ -23,16 +23,20 @@ use corvo_ui::window_bar::{PaletteField, WindowBar};
 use corvo_ui::{motion, notice};
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity,
     FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
+    PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, div,
+    px,
 };
 use lsp_types::Position;
 
 use crate::agents::{self, Agents};
+use crate::home::tilde;
 use crate::palette::{self, Listed, Offer, Search};
 use crate::pane::chats::{self, ChatWindow};
 use crate::pane::code::{self, Code};
@@ -82,8 +86,8 @@ pub struct Shell {
     home: Entity<Overview>,
     hidden: Entity<Hidden>,
     hiding: bool,
-    // The languages of each project looked over, and the panel listing those of the project open
-    // in the home.
+    // The languages of each project looked over, and the panel listing those of the project in
+    // front.
     tongues: HashMap<PathBuf, Vec<Share>>,
     stack: Entity<Stack>,
     stacking: bool,
@@ -99,7 +103,7 @@ pub struct Shell {
     git: Entity<GitWindow>,
     gitting: bool,
     // The terminals of the workspace, in a window that takes turns with the others over the home,
-    // and the scripts of the project in front, which the status bar runs in them.
+    // and the scripts of every project linked, which the status bar runs in them.
     terminals: Entity<Terminals>,
     terming: bool,
     scripts: Entity<Scripts>,
@@ -312,11 +316,8 @@ impl Shell {
             panel: false,
             _subs: subs,
         };
-        let first = root.clone().or_else(|| shell.linked(cx).into_iter().next());
+        let first = root.or_else(|| shell.linked(cx).into_iter().next());
         shell.show(first, window, cx);
-        if root.is_some() {
-            shell.weigh(cx);
-        }
         shell
     }
 
@@ -329,7 +330,7 @@ impl Shell {
         self.terminals.read(cx).running()
     }
 
-    fn linked(&self, cx: &Context<Self>) -> Vec<PathBuf> {
+    fn linked(&self, cx: &App) -> Vec<PathBuf> {
         self.spaces
             .read(cx)
             .get(self.id)
@@ -337,37 +338,119 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    // Puts a project in front with the projects linked charted again on the home, as after one
+    // is linked or unlinked.
     fn show(&mut self, project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.front(project, window, cx);
+        self.chart(window, cx);
+        self.read_scripts(cx);
+    }
+
+    // The project in front: the file tree, the status bar, the title bar and the repository of
+    // the git window follow it.
+    fn front(&mut self, project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self
             .bench
             .update(cx, |bench, _| bench.show(project.as_deref()));
         if let (Err(err), Some(project)) = (shown, &project) {
             notice::error(format!("{}: {err}", project.display()), window, cx);
         }
+        if let Some(project) = &project {
+            self.git
+                .update(cx, |git, cx| git.follow(project.clone(), cx));
+        }
         self.rescope(cx);
         self.files.update(cx, |files, cx| files.refresh(cx));
-        self.chart(window, cx);
-        self.read_scripts(cx);
+        self.weigh(cx);
+        cx.notify();
     }
 
-    // Reads the scripts of the project in front off the main thread, showing those read before
-    // meanwhile.
+    // A project picked, on the home or from the title bar, comes in front, unless it is there.
+    fn pick(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bench.read(cx).project() != Some(project.as_path()) {
+            self.front(Some(project), window, cx);
+        }
+    }
+
+    // A project picked from the title bar: in front, and in sight on the home.
+    fn pick_from_bar(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.home
+            .update(cx, |home, cx| home.look_at(&project, window, cx));
+        self.pick(project, window, cx);
+    }
+
+    // The project in front, beside the workspace's name in the title bar; a click lists the
+    // projects linked, a pick brings one in front, and more folders are linked from there.
+    pub fn picker(&self, view: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
+        let front = self.bench.read(cx).project()?.to_path_buf();
+        let projects = self.linked(cx);
+        Some(
+            Button::new("front-project")
+                .ghost()
+                .small()
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .child(Icon::new(Glyph::Folder).xsmall())
+                        .child(name_of(&front)),
+                )
+                .dropdown_caret(true)
+                .tooltip("Project in front")
+                .dropdown_menu(move |menu: PopupMenu, _, _| {
+                    let mut menu = menu.label("Projects");
+                    for project in &projects {
+                        let (view, picked) = (view.clone(), project.clone());
+                        let label = format!("{}   {}", name_of(project), tilde(project));
+                        menu = menu.item(
+                            PopupMenuItem::new(label)
+                                .icon(Glyph::Folder)
+                                .checked(*project == front)
+                                .on_click(move |_, window, cx| {
+                                    let picked = picked.clone();
+                                    view.update(cx, |shell, cx| {
+                                        shell.pick_from_bar(picked, window, cx)
+                                    })
+                                    .ok();
+                                }),
+                        );
+                    }
+                    let linker = view.clone();
+                    menu.separator().item(
+                        PopupMenuItem::new("Link folder…")
+                            .icon(Glyph::FolderPlus)
+                            .on_click(move |_, window, cx| {
+                                linker.update(cx, |shell, cx| shell.browse(window, cx)).ok();
+                            }),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    // Reads the scripts of every project linked off the main thread, showing those read before
+    // meanwhile; projects with none are left out.
     fn read_scripts(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
-            self.scripts.update(cx, |scripts, cx| scripts.clear(cx));
-            return;
-        };
+        let linked = self.linked(cx);
         let task = cx.background_executor().spawn({
-            let root = root.clone();
-            async move { scripts(&LocalFs, &root) }
+            let linked = linked.clone();
+            async move {
+                linked
+                    .into_iter()
+                    .map(|root| {
+                        let found = scripts(&LocalFs, &root);
+                        (root, found)
+                    })
+                    .filter(|(_, found)| !found.is_empty())
+                    .collect::<Vec<_>>()
+            }
         });
         cx.spawn(async move |this, cx| {
             let found = task.await;
             this.update(cx, |this, cx| {
-                // The project in front may have changed while they were read.
-                if this.bench.read(cx).project() == Some(root.as_path()) {
+                // The projects linked may have changed while they were read.
+                if this.linked(cx) == linked {
                     this.scripts
-                        .update(cx, |scripts, cx| scripts.set(root, found, cx));
+                        .update(cx, |scripts, cx| scripts.set(found, cx));
                 }
             })
             .ok();
@@ -375,11 +458,11 @@ impl Shell {
         .detach();
     }
 
-    // Counts the languages of the project open in the home off the main thread, showing what was
-    // counted before meanwhile.
+    // Counts the languages of the project in front off the main thread, showing what was counted
+    // before meanwhile.
     fn weigh(&mut self, cx: &mut Context<Self>) {
         self.restack(cx);
-        let Some(root) = self.bench.read(cx).atlas().root().map(Path::to_path_buf) else {
+        let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
             return;
         };
         let task = cx.background_executor().spawn({
@@ -402,8 +485,7 @@ impl Shell {
         let shares = self
             .bench
             .read(cx)
-            .atlas()
-            .root()
+            .project()
             .and_then(|root| self.tongues.get(root))
             .cloned()
             .unwrap_or_default();
@@ -807,19 +889,22 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            scripts::Event::Run(script) => {
+            scripts::Event::Run(root, script) => {
                 self.scripting = false;
-                self.run_script(script, window, cx);
+                self.run_script(root, script, window, cx);
             }
         }
     }
 
-    fn run_script(&mut self, script: &Script, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.scripts.read(cx).root().map(Path::to_path_buf) else {
-            return;
-        };
+    fn run_script(
+        &mut self,
+        root: &Path,
+        script: &Script,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.terminals
-            .update(cx, |terminals, cx| terminals.run(script, &root, window, cx));
+            .update(cx, |terminals, cx| terminals.run(script, root, window, cx));
         self.show_terminal(window, cx);
     }
 
@@ -1016,22 +1101,18 @@ impl Shell {
         }
     }
 
-    // Asks for a folder and links it to the workspace.
+    // Asks for folders, any number of them, and links them to the workspace.
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
-            multiple: false,
+            multiple: true,
             prompt: Some("Link".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = picked.await;
             this.update_in(cx, |this, window, cx| match result {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        this.link(path, window, cx);
-                    }
-                }
+                Ok(Ok(Some(paths))) => this.link(paths, window, cx),
                 Ok(Ok(None)) | Err(_) => {}
                 Ok(Err(err)) => notice::error(err.to_string(), window, cx),
             })
@@ -1040,11 +1121,18 @@ impl Shell {
         .detach();
     }
 
-    fn link(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    // Links the folders to the workspace, the first one linked coming in front.
+    fn link(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.id;
-        match self.spaces.update(cx, |spaces, _| spaces.link(id, &path)) {
-            Ok(()) => self.show(Some(path), window, cx),
-            Err(err) => notice::error(err.to_string(), window, cx),
+        let mut linked = Vec::new();
+        for path in paths {
+            match self.spaces.update(cx, |spaces, _| spaces.link(id, &path)) {
+                Ok(()) => linked.push(path),
+                Err(err) => notice::error(format!("{}: {err}", path.display()), window, cx),
+            }
+        }
+        if let Some(first) = linked.into_iter().next() {
+            self.show(Some(first), window, cx);
         }
     }
 
@@ -1060,7 +1148,6 @@ impl Shell {
             None => self.linked(cx).into_iter().next(),
         };
         self.show(next, window, cx);
-        self.weigh(cx);
     }
 
     fn on_files(
@@ -1106,13 +1193,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            // The file tree follows the project open in the home.
-            overview::Event::Isolated(root) => {
-                if let Some(root) = root {
-                    self.show(Some(root.clone()), window, cx);
-                }
-                self.weigh(cx);
-            }
+            // The file tree and the status bar follow the project of the card clicked.
+            overview::Event::Picked(project) => self.pick(project.clone(), window, cx),
             overview::Event::Link => self.browse(window, cx),
             overview::Event::Unlink(path) => self.unlink(path, window, cx),
             overview::Event::Arranged => self.arrange(window, cx),
@@ -1305,11 +1387,11 @@ impl Shell {
         if let Some(tools) = tools {
             bar = bar.tool(tools);
         }
-        // Only the changes float a panel, the list of files.
-        if tab == GitTab::Changes {
+        // Each screen but the conflicts floats its list on the right.
+        if let Some(tooltip) = tab.panel() {
             bar = bar.panel(
                 self.git.read(cx).has_panel(cx),
-                "Changed files (Ctrl+B)",
+                tooltip,
                 self.panel_button(cx),
             );
         }
@@ -1334,14 +1416,7 @@ impl Shell {
         let body = self.terminals.clone().into_any_element();
         let offers = self.paletting.then(|| {
             let query = self.palette.read(cx).query(cx).to_string();
-            let scripts = self.scripts.read(cx);
-            palette::terminals(
-                &self.terminals,
-                scripts.scripts(),
-                scripts.root(),
-                &query,
-                cx,
-            )
+            palette::terminals(&self.terminals, self.scripts.read(cx).all(), &query, cx)
         });
         let ask = ("Find a terminal or run a script", offers);
         self.window("terminal", bar, body, ask, Self::close_terminal, cx)
@@ -1572,10 +1647,11 @@ impl Shell {
         )
     }
 
-    // The scripts of the project in front, when it has some; a click lists them, and a pick runs
-    // one in a terminal. Opened, they are read again, for what changed meanwhile.
+    // The scripts of the projects linked, when some have any; a click lists them under each
+    // project, and a pick runs one in a terminal. Opened, they are read again, for what changed
+    // meanwhile.
     fn scripts_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.scripts.read(cx).scripts().is_empty() {
+        if self.scripts.read(cx).all().is_empty() {
             return None;
         }
         let shell = cx.entity().downgrade();
@@ -1651,7 +1727,6 @@ impl Render for Shell {
         };
         let shell = cx.entity().downgrade();
         let coder = cx.entity().downgrade();
-        let linker = cx.entity().downgrade();
         let termer = cx.entity().downgrade();
         let terminal_tip = if self.terming {
             "Put the terminal away (Ctrl+Shift+J)"
@@ -1672,13 +1747,6 @@ impl Render for Shell {
                         termer
                             .update(cx, |shell, cx| shell.toggle_terminal(window, cx))
                             .ok();
-                    },
-                ),
-            )
-            .item(
-                Action::new("link", Glyph::FolderPlus, "Link folder…").on_click(
-                    move |window, cx| {
-                        linker.update(cx, |shell, cx| shell.browse(window, cx)).ok();
                     },
                 ),
             )
@@ -1704,8 +1772,7 @@ impl Render for Shell {
         if let Some(shares) = self
             .bench
             .read(cx)
-            .atlas()
-            .root()
+            .project()
             .and_then(|root| self.tongues.get(root))
             .filter(|shares| !shares.is_empty())
         {
@@ -1779,15 +1846,13 @@ fn load_chats(workspace: Uuid) -> (Chats, Option<String>) {
     }
 }
 
-// The folder a new chat works in: the project isolated in the home, the one the active tab
-// belongs to, or the first one of the workspace.
+// The folder a new chat works in: the project in front, or the first one of the workspace.
 fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Project {
     Rc::new(move |cx: &App| {
-        let open = bench.read(cx);
-        open.atlas()
-            .root()
+        bench
+            .read(cx)
+            .project()
             .map(Path::to_path_buf)
-            .or_else(|| open.project().map(Path::to_path_buf))
             .or_else(|| {
                 spaces
                     .read(cx)
@@ -1797,6 +1862,14 @@ fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Pr
             .or_else(std::env::home_dir)
             .unwrap_or_else(std::env::temp_dir)
     })
+}
+
+// A project by its folder's name.
+fn name_of(project: &Path) -> String {
+    project
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| project.display().to_string())
 }
 
 // An offer as a row of the palette: its icon, its name, and what tells it apart, muted.

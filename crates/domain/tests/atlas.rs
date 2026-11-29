@@ -130,6 +130,22 @@ fn unlinking_the_isolated_project_goes_back_to_all() {
 }
 
 #[test]
+fn unlinking_a_project_closes_what_was_open_in_it() {
+    let mut atlas = Atlas::default();
+    atlas.chart(&[PathBuf::from("/p"), PathBuf::from("/q")]);
+    atlas.open(Node::dir("/p"));
+    atlas.open(Node::dir("/p/src"));
+    atlas.open(Node::dir("/q"));
+    atlas.spread(Path::new("/p/src"));
+
+    atlas.chart(&[PathBuf::from("/q")]);
+
+    assert!(!atlas.is_open(Path::new("/p")) && !atlas.is_open(Path::new("/p/src")));
+    assert!(!atlas.is_spread(Path::new("/p/src")));
+    assert!(atlas.is_open(Path::new("/q")));
+}
+
+#[test]
 fn stack_comes_from_root_markers_in_registry_order() {
     let registry = Registry::default();
     let laravel = [

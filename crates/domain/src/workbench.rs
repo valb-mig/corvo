@@ -269,23 +269,25 @@ impl Workbench {
             && self.survey(root).is_ok()
         {
             self.atlas.isolate(Some(root));
-            for node in left
-                .open
-                .iter()
-                .filter(|node| node.path().starts_with(root))
-            {
-                if self.load_atlas(node).is_ok() {
-                    self.atlas.open(node.clone());
-                }
+        }
+        // What was open comes back inside the project standing alone, or inside any of them.
+        let shown: Vec<PathBuf> = match self.atlas.root() {
+            Some(root) => vec![root.to_path_buf()],
+            None => projects.to_vec(),
+        };
+        let inside = |path: &Path| shown.iter().any(|root| path.starts_with(root));
+        for node in left.open.iter().filter(|node| inside(node.path())) {
+            if self.load_atlas(node).is_ok() {
+                self.atlas.open(node.clone());
             }
-            for (file, trail) in &left.dives {
-                if let Some(at) = self.atlas.find(file, trail) {
-                    self.atlas.dive(file, &at);
-                }
+        }
+        for (file, trail) in left.dives.iter().filter(|(file, _)| inside(file)) {
+            if let Some(at) = self.atlas.find(file, trail) {
+                self.atlas.dive(file, &at);
             }
-            for dir in left.spread.iter().filter(|dir| dir.starts_with(root)) {
-                self.atlas.spread(dir);
-            }
+        }
+        for dir in left.spread.iter().filter(|dir| inside(dir)) {
+            self.atlas.spread(dir);
         }
         for (mark, name) in &left.hidden {
             let place = match mark {
@@ -308,31 +310,37 @@ impl Workbench {
 
     // Brings files changed on disk into the home and the file trees. The folders above each one
     // that were read are read again, so what came shows and what went goes; on the home, inside
-    // the project open there, those above a file to show open down to it. A folder that can't be
-    // read any more closes. Says whether a folder opened.
+    // a project open there, alone or among the others, those above a file to show open down to
+    // it. A folder that can't be read any more closes. Says whether a folder opened.
     pub fn uncover(&mut self, moved: &[Moved]) -> bool {
-        let root = self.atlas.root().map(Path::to_path_buf);
+        let open: Vec<PathBuf> = match self.atlas.root() {
+            Some(root) => vec![root.to_path_buf()],
+            None => self
+                .atlas
+                .projects()
+                .iter()
+                .filter(|project| self.atlas.is_open(project))
+                .cloned()
+                .collect(),
+        };
         let mut reread = BTreeSet::new();
         let mut opening = BTreeSet::new();
         for Moved { path, shown } in moved {
             for dir in path.ancestors().skip(1) {
                 reread.insert(dir.to_path_buf());
-                if *shown
-                    && let Some(root) = &root
-                    && dir.starts_with(root)
-                    && dir != root
-                {
+                if *shown && open.iter().any(|root| dir.starts_with(root) && dir != root) {
                     opening.insert(dir.to_path_buf());
                 }
             }
         }
         self.reread_trees(&reread);
-        let Some(root) = root else {
-            return false;
-        };
+        let projects = self.atlas.projects().to_vec();
         let mut opened = false;
         // Folders before what is inside them.
-        for dir in reread.iter().filter(|dir| dir.starts_with(&root)) {
+        for dir in reread
+            .iter()
+            .filter(|dir| projects.iter().any(|project| dir.starts_with(project)))
+        {
             let open = opening.contains(dir);
             if !open && !self.atlas.is_loaded(dir) {
                 continue;
@@ -391,18 +399,24 @@ impl Workbench {
         Ok(())
     }
 
-    // Brings a file into sight on the home: its project stands alone, unless the one standing
-    // alone already holds it; the folders down to it open; the folder it is in shows all its
-    // files, out of their piles; and what hid it, or a folder above it, shows again. Says whether
-    // the file is in one of the projects charted.
+    // Brings a file into sight on the home: among all the projects, its project opens; with
+    // another one standing alone, its project stands alone instead. The folders down to it open;
+    // the folder it is in shows all its files, out of their piles; and what hid it, or a folder
+    // above it, shows again. Says whether the file is in one of the projects charted.
     pub fn show_on_home(&mut self, path: &Path) -> io::Result<bool> {
         let projects = self.atlas.projects().to_vec();
         let Some(project) = owner(path, &projects).map(Path::to_path_buf) else {
             return Ok(false);
         };
-        let held = self.atlas.root().is_some_and(|root| path.starts_with(root));
-        if !held {
-            self.isolate(Some(&project))?;
+        match self.atlas.root() {
+            Some(root) if path.starts_with(root) => {}
+            Some(_) => self.isolate(Some(&project))?,
+            None => {
+                self.survey(&project)?;
+                if !self.atlas.is_open(&project) {
+                    self.atlas.open(Node::dir(&project));
+                }
+            }
         }
         let root = self.atlas.root().map(Path::to_path_buf).unwrap_or(project);
         let mut dirs: Vec<PathBuf> = path

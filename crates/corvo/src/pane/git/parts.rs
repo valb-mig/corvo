@@ -126,21 +126,42 @@ pub fn stat_row(id: impl Into<ElementId>, file: &FileStat, on: bool, cx: &App) -
 
 // A name pointing at a commit, framed in the color of its kind.
 pub fn ref_pill(name: &RefName, cx: &App) -> AnyElement {
+    let (color, filled) = ref_look(name, cx);
+    pill(name.name(), color, filled, cx)
+}
+
+// A ref's pill that gives way when its row runs short of room, its name cut with `…`.
+pub fn ref_pill_fit(name: &RefName, cx: &App) -> AnyElement {
+    let (color, filled) = ref_look(name, cx);
+    framed(color, filled, cx)
+        .min_w_0()
+        .child(div().min_w_0().truncate().child(name.name().to_owned()))
+        .into_any_element()
+}
+
+// The color of a ref's pill, filled for HEAD.
+fn ref_look(name: &RefName, cx: &App) -> (Hsla, bool) {
     let theme = cx.theme();
-    let (color, filled) = match name {
+    match name {
         RefName::Head(_) => (theme.blue, true),
         RefName::Local(_) => (theme.blue, false),
         RefName::Remote(_) => (theme.muted_foreground, false),
         RefName::Tag(_) => (theme.warning, false),
-    };
-    pill(name.name(), color, filled, cx)
+    }
 }
 
 // A small framed name.
 pub fn pill(text: &str, color: Hsla, filled: bool, cx: &App) -> AnyElement {
+    framed(color, filled, cx)
+        .flex_shrink_0()
+        .child(text.to_owned())
+        .into_any_element()
+}
+
+// The frame of a pill, with nothing in it yet.
+fn framed(color: Hsla, filled: bool, cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .flex_shrink_0()
         .h(px(18.))
         .px(px(6.))
         .flex()
@@ -160,8 +181,6 @@ pub fn pill(text: &str, color: Hsla, filled: bool, cx: &App) -> AnyElement {
                 .bg(color.opacity(0.06))
                 .text_color(color)
         })
-        .child(text.to_owned())
-        .into_any_element()
 }
 
 // A soft rounded label: a state, as `merged` or `Conflicts with main`.

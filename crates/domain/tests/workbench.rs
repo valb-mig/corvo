@@ -538,6 +538,24 @@ fn restore_leaves_out_a_project_no_longer_linked() {
     assert_eq!(bench.atlas().opened().count(), 0);
 }
 
+#[test]
+fn restore_brings_back_what_was_open_among_all_the_projects() {
+    let left = Arrangement {
+        open: vec![Node::dir("/p"), Node::dir("/p/src"), Node::dir("/gone/src")],
+        spread: vec![PathBuf::from("/p/src")],
+        ..Arrangement::default()
+    };
+    let mut bench = Workbench::new(Box::new(project()), Box::new(Lines));
+
+    bench.restore(&[PathBuf::from("/p"), PathBuf::from("/q")], &left);
+
+    let atlas = bench.atlas();
+    assert!(atlas.root().is_none());
+    assert!(atlas.is_open(Path::new("/p")) && atlas.is_open(Path::new("/p/src")));
+    assert!(!atlas.is_open(Path::new("/gone/src")));
+    assert!(atlas.is_spread(Path::new("/p/src")));
+}
+
 // The home with /p open alone, and /p/src/deep, which holds nothing yet, closed.
 fn isolated(fs: &Memory) -> Workbench {
     fs.dirs
@@ -597,6 +615,63 @@ fn outside_the_project_open_the_home_stays_as_it_is() {
 
     assert!(!bench.uncover(&[moved("/p/src/lib.rs", true)]));
     assert!(!bench.atlas().is_open(Path::new("/p/src")));
+}
+
+// The home with every project, /p open among them, and /p/src/deep, which holds nothing yet.
+fn among_all(fs: &Memory) -> Workbench {
+    fs.dirs
+        .borrow_mut()
+        .get_mut(Path::new("/p/src"))
+        .unwrap()
+        .push(Node::dir("/p/src/deep"));
+    let mut bench = bench(fs.clone());
+    bench
+        .chart(&[PathBuf::from("/p"), PathBuf::from("/q")])
+        .unwrap();
+    bench.toggle(&Node::dir("/p")).unwrap();
+    bench
+}
+
+#[test]
+fn a_project_opens_among_the_others() {
+    let bench = among_all(&project());
+
+    let atlas = bench.atlas();
+    assert!(atlas.root().is_none());
+    assert!(atlas.is_open(Path::new("/p")));
+    assert!(atlas.is_loaded(Path::new("/p/src")));
+}
+
+#[test]
+fn a_file_that_came_in_a_project_open_among_the_others_opens_down_to_it() {
+    let fs = project();
+    let mut bench = among_all(&fs);
+    fs.dirs
+        .borrow_mut()
+        .insert("/p/src/deep".into(), vec![Node::file("/p/src/deep/new.rs")]);
+
+    assert!(bench.uncover(&[moved("/p/src/deep/new.rs", true)]));
+
+    let atlas = bench.atlas();
+    assert!(atlas.is_open(Path::new("/p/src")));
+    assert!(atlas.is_open(Path::new("/p/src/deep")));
+}
+
+#[test]
+fn a_file_that_came_in_a_closed_project_only_shows_in_its_folder() {
+    let fs = project();
+    let mut bench = among_all(&fs);
+    fs.dirs
+        .borrow_mut()
+        .get_mut(Path::new("/q"))
+        .unwrap()
+        .push(Node::file("/q/new.ts"));
+
+    assert!(!bench.uncover(&[moved("/q/new.ts", true)]));
+
+    let atlas = bench.atlas();
+    assert!(!atlas.is_open(Path::new("/q")));
+    assert_eq!(atlas.children(Path::new("/q")).unwrap().len(), 2);
 }
 
 #[test]
@@ -836,4 +911,21 @@ fn showing_a_file_keeps_the_project_standing_alone_when_it_holds_it() {
     // Nothing was closed on the way: what was open stays.
     assert!(bench.atlas().is_open(src.path()));
     assert!(!bench.show_on_home(Path::new("/elsewhere/x.rs")).unwrap());
+}
+
+#[test]
+fn showing_a_file_among_all_the_projects_opens_its_project_with_the_others_beside() {
+    let mut bench = bench(project());
+    bench
+        .chart(&[PathBuf::from("/p"), PathBuf::from("/q")])
+        .unwrap();
+    bench.toggle(&Node::dir("/q")).unwrap();
+
+    assert!(bench.show_on_home(Path::new("/p/src/lib.rs")).unwrap());
+
+    let atlas = bench.atlas();
+    assert!(atlas.root().is_none());
+    assert!(atlas.is_open(Path::new("/p")) && atlas.is_open(Path::new("/p/src")));
+    // What was open in another project stays.
+    assert!(atlas.is_open(Path::new("/q")));
 }
