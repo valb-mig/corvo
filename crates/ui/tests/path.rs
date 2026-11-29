@@ -1,4 +1,4 @@
-use corvo_ui::path::tail;
+use corvo_ui::path::{dropped, tail};
 
 #[test]
 fn a_short_path_stays_whole() {
@@ -20,4 +20,21 @@ fn a_name_too_long_for_any_cut_keeps_only_itself() {
         tail("p/an-extremely-long-folder-name", 12),
         "…/an-extremely-long-folder-name"
     );
+}
+
+#[test]
+fn folders_that_fit_all_stay() {
+    assert_eq!(dropped(&["src", "pane"], 20), 0);
+    assert_eq!(dropped::<&str>(&[], 20), 0);
+}
+
+#[test]
+fn folders_past_the_room_give_way_from_the_front() {
+    // Each folder takes its letters and three more, for the chevron between.
+    assert_eq!(dropped(&["crates", "corvo", "src", "pane"], 16), 2);
+}
+
+#[test]
+fn the_last_folder_stays_however_long() {
+    assert_eq!(dropped(&["a", "an-extremely-long-folder-name"], 10), 1);
 }

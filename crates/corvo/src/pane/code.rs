@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use corvo_domain::{Change, Content, Doc, Finder, Hunk, HunkMark, Lang, Workbench, hunks};
+use corvo_domain::{Change, Content, Doc, Finder, Hunk, HunkMark, Lang, Workbench, hunks, owner};
 use corvo_lsp::Hub;
+use corvo_ui::crumbs::Crumbs;
 use corvo_ui::find::{Count, FindBar};
 use corvo_ui::{drawer, editor, field, notice, tab, viewer};
 use gpui_kit::component::ActiveTheme as _;
@@ -814,6 +815,35 @@ impl Code {
         Some(body)
     }
 
+    // Where the active file is, over its code: its project, the folders down to it and its
+    // name, so files of the same name in different projects tell apart.
+    fn crumbs(&self, cx: &App) -> Option<Crumbs> {
+        let bench = self.bench.read(cx);
+        let path = bench.tabs().active()?.path();
+        let project = owner(path, bench.atlas().projects());
+        let inside = project
+            .and_then(|project| path.strip_prefix(project).ok())
+            .unwrap_or(path);
+        let folders = inside
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .filter_map(|part| match part {
+                std::path::Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                _ => None,
+            });
+        let name = |path: &Path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        Some(
+            Crumbs::new(name(path))
+                .project(project.map(name))
+                .folders(folders),
+        )
+    }
+
     fn path_at(&self, ix: usize, cx: &Context<Self>) -> Option<PathBuf> {
         let docs = self.bench.read(cx).tabs().docs();
         docs.get(ix).map(|doc| doc.path().to_path_buf())
@@ -838,6 +868,7 @@ impl Render for Code {
             .collect();
         let active = tabs.active_ix();
         let body = self.body(cx);
+        let crumbs = self.crumbs(cx);
         let find = self.find_view(cx);
 
         let pick = cx.entity().downgrade();
@@ -859,6 +890,7 @@ impl Render for Code {
                         close.update(cx, |this, cx| this.close(ix, window, cx)).ok();
                     }),
             )
+            .children(crumbs)
             .child(
                 div()
                     .relative()
