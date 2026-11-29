@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::Doc;
 
@@ -114,6 +114,54 @@ impl Tabs {
 
     fn doc_mut(&mut self, path: &Path) -> Option<&mut Doc> {
         self.docs.iter_mut().find(|doc| doc.path() == path)
+    }
+
+    // What tells apart the tabs of files of the same name, by tab: as few of the folders right
+    // above each file as no other file of its name has, as `git` for `pane/git/mod.rs` beside
+    // `pane/mod.rs`; none for a name no other tab has.
+    pub fn apart(&self) -> Vec<Option<String>> {
+        let folders: Vec<Vec<String>> = self
+            .docs
+            .iter()
+            .map(|doc| {
+                let parent = doc.path().parent().unwrap_or(Path::new(""));
+                let mut names: Vec<String> = parent
+                    .components()
+                    .filter_map(|part| match part {
+                        Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                        _ => None,
+                    })
+                    .collect();
+                names.reverse();
+                names
+            })
+            .collect();
+        self.docs
+            .iter()
+            .enumerate()
+            .map(|(ix, doc)| {
+                let same: Vec<&Vec<String>> = self
+                    .docs
+                    .iter()
+                    .enumerate()
+                    .filter(|&(other, them)| other != ix && them.name() == doc.name())
+                    .map(|(other, _)| &folders[other])
+                    .collect();
+                if same.is_empty() {
+                    return None;
+                }
+                let mine = &folders[ix];
+                let depth = (1..=mine.len())
+                    .find(|&depth| {
+                        same.iter()
+                            .all(|them| them.get(..depth) != mine.get(..depth))
+                    })
+                    .unwrap_or(mine.len());
+                let mut shown: Vec<&str> = mine[..depth].iter().map(String::as_str).collect();
+                shown.reverse();
+                Some(shown.join("/"))
+            })
+            .collect()
     }
 }
 
