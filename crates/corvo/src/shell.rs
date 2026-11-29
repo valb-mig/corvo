@@ -82,8 +82,8 @@ pub struct Shell {
     home: Entity<Overview>,
     hidden: Entity<Hidden>,
     hiding: bool,
-    // The languages of each project looked over, and the panel listing those of the project open
-    // in the home.
+    // The languages of each project looked over, and the panel listing those of the project in
+    // front.
     tongues: HashMap<PathBuf, Vec<Share>>,
     stack: Entity<Stack>,
     stacking: bool,
@@ -312,11 +312,8 @@ impl Shell {
             panel: false,
             _subs: subs,
         };
-        let first = root.clone().or_else(|| shell.linked(cx).into_iter().next());
+        let first = root.or_else(|| shell.linked(cx).into_iter().next());
         shell.show(first, window, cx);
-        if root.is_some() {
-            shell.weigh(cx);
-        }
         shell
     }
 
@@ -337,17 +334,38 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    // Puts a project in front with the projects linked charted again on the home, as after one
+    // is linked or unlinked.
     fn show(&mut self, project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.front(project, window, cx);
+        self.chart(window, cx);
+        self.read_scripts(cx);
+    }
+
+    // The project in front: the file tree, the status bar, the title bar and the repository of
+    // the git window follow it.
+    fn front(&mut self, project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self
             .bench
             .update(cx, |bench, _| bench.show(project.as_deref()));
         if let (Err(err), Some(project)) = (shown, &project) {
             notice::error(format!("{}: {err}", project.display()), window, cx);
         }
+        if let Some(project) = &project {
+            self.git
+                .update(cx, |git, cx| git.follow(project.clone(), cx));
+        }
         self.rescope(cx);
         self.files.update(cx, |files, cx| files.refresh(cx));
-        self.chart(window, cx);
-        self.read_scripts(cx);
+        self.weigh(cx);
+        cx.notify();
+    }
+
+    // A project picked, on the home or from the title bar, comes in front, unless it is there.
+    fn pick(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bench.read(cx).project() != Some(project.as_path()) {
+            self.front(Some(project), window, cx);
+        }
     }
 
     // Reads the scripts of the project in front off the main thread, showing those read before
@@ -375,11 +393,11 @@ impl Shell {
         .detach();
     }
 
-    // Counts the languages of the project open in the home off the main thread, showing what was
-    // counted before meanwhile.
+    // Counts the languages of the project in front off the main thread, showing what was counted
+    // before meanwhile.
     fn weigh(&mut self, cx: &mut Context<Self>) {
         self.restack(cx);
-        let Some(root) = self.bench.read(cx).atlas().root().map(Path::to_path_buf) else {
+        let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
             return;
         };
         let task = cx.background_executor().spawn({
@@ -402,8 +420,7 @@ impl Shell {
         let shares = self
             .bench
             .read(cx)
-            .atlas()
-            .root()
+            .project()
             .and_then(|root| self.tongues.get(root))
             .cloned()
             .unwrap_or_default();
@@ -1060,7 +1077,6 @@ impl Shell {
             None => self.linked(cx).into_iter().next(),
         };
         self.show(next, window, cx);
-        self.weigh(cx);
     }
 
     fn on_files(
@@ -1106,13 +1122,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            // The file tree follows the project open in the home.
-            overview::Event::Isolated(root) => {
-                if let Some(root) = root {
-                    self.show(Some(root.clone()), window, cx);
-                }
-                self.weigh(cx);
-            }
+            // The file tree and the status bar follow the project of the card clicked.
+            overview::Event::Picked(project) => self.pick(project.clone(), window, cx),
             overview::Event::Link => self.browse(window, cx),
             overview::Event::Unlink(path) => self.unlink(path, window, cx),
             overview::Event::Arranged => self.arrange(window, cx),
@@ -1704,8 +1715,7 @@ impl Render for Shell {
         if let Some(shares) = self
             .bench
             .read(cx)
-            .atlas()
-            .root()
+            .project()
             .and_then(|root| self.tongues.get(root))
             .filter(|shares| !shares.is_empty())
         {
@@ -1779,15 +1789,13 @@ fn load_chats(workspace: Uuid) -> (Chats, Option<String>) {
     }
 }
 
-// The folder a new chat works in: the project isolated in the home, the one the active tab
-// belongs to, or the first one of the workspace.
+// The folder a new chat works in: the project in front, or the first one of the workspace.
 fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Project {
     Rc::new(move |cx: &App| {
-        let open = bench.read(cx);
-        open.atlas()
-            .root()
+        bench
+            .read(cx)
+            .project()
             .map(Path::to_path_buf)
-            .or_else(|| open.project().map(Path::to_path_buf))
             .or_else(|| {
                 spaces
                     .read(cx)

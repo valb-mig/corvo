@@ -21,8 +21,9 @@ use crate::home::tilde;
 use crate::repos::Repos;
 
 pub enum Event {
-    // A project stands alone as the root now, or none does.
-    Isolated(Option<PathBuf>),
+    // A card of this project was clicked, or a file of it shown from the palette: it is the
+    // project in front now.
+    Picked(PathBuf),
     // Asked from a card's menu: link a folder to the workspace, or unlink a project.
     Link,
     Unlink(PathBuf),
@@ -58,9 +59,9 @@ enum Act {
     Leave(String),
 }
 
-// The home of the workspace: its projects, or one project as the root with any number of its
-// folders open, as a tree read left to right. A click on a file opens its
-// code. Cards are known by a key that holds between runs: a folder or file by its path.
+// The home of the workspace: its projects, each opening like a folder, or one project as the
+// root, with any number of their folders open, as a tree read left to right. A click on a file
+// opens its code. Cards are known by a key that holds between runs: a folder or file by its path.
 pub struct Overview {
     bench: Entity<Workbench>,
     repos: Entity<Repos>,
@@ -173,21 +174,15 @@ impl Overview {
         Some(format!("{}{more}", bytes(weight.bytes)).into())
     }
 
-    // Brings a file into sight on the home, as the palette finds it: its project alone, the
+    // Brings a file into sight on the home, as the palette finds it: its project open, the
     // folders down to it open, and the camera gliding to its card, picked.
     pub fn reveal(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let root =
-            |cx: &mut Context<Self>| self.bench.read(cx).atlas().root().map(Path::to_path_buf);
-        let before = root(cx);
         match self.bench.update(cx, |bench, _| bench.show_on_home(path)) {
             Ok(true) => {
                 self.camera.look_at(id(path));
-                // Another project standing alone is the one in front, as when its card is
-                // clicked: the status bar and the file tree follow it.
-                let after = root(cx);
-                if after != before {
-                    cx.emit(Event::Isolated(after));
-                }
+                // Its project is the one in front, as when one of its cards is clicked: the
+                // status bar and the file tree follow it.
+                self.pick(path, cx);
                 cx.emit(Event::Arranged);
                 self.focus(window, cx);
                 cx.notify();
@@ -195,6 +190,31 @@ impl Overview {
             Ok(false) => {}
             Err(err) => notice::warn(format!("{}: {err}", path.display()), window, cx),
         }
+    }
+
+    // Brings a project picked from the title bar into sight: with another one standing alone, it
+    // stands alone instead; the camera glides to its card.
+    pub fn look_at(&mut self, project: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let alone = self.bench.read(cx).atlas().root().map(Path::to_path_buf);
+        if alone.is_some_and(|root| root != project) {
+            self.act(&Act::Isolate(Some(project.to_path_buf())), window, cx);
+        }
+        self.camera.look_at(id(project));
+        cx.notify();
+    }
+
+    // The project holding what was clicked comes in front.
+    fn pick(&self, path: &Path, cx: &mut Context<Self>) {
+        let project = owner(path, self.bench.read(cx).atlas().projects()).map(Path::to_path_buf);
+        if let Some(project) = project {
+            cx.emit(Event::Picked(project));
+        }
+    }
+
+    // A file's card was clicked: its project comes in front, and its code opens.
+    fn open(&self, path: PathBuf, cx: &mut Context<Self>) {
+        self.pick(&path, cx);
+        cx.emit(Event::Open(path));
     }
 
     // Every card back where the layout puts it, the whole graph centred in view; groups stay.
@@ -217,8 +237,10 @@ impl Overview {
     }
 
     fn act(&mut self, act: &Act, window: &mut Window, cx: &mut Context<Self>) {
-        let isolated = match act {
-            Act::Isolate(root) => Some(root.clone()),
+        let clicked = match act {
+            Act::Isolate(root) => root.clone(),
+            Act::Toggle(node) => Some(node.path().to_path_buf()),
+            Act::Spread(dir) | Act::Pile(dir) => Some(dir.clone()),
             _ => None,
         };
         let mut made = None;
@@ -251,8 +273,8 @@ impl Overview {
             }
             Ok(())
         });
-        if let (Ok(()), Some(root)) = (&done, isolated) {
-            cx.emit(Event::Isolated(root));
+        if let (Ok(()), Some(clicked)) = (&done, clicked) {
+            self.pick(&clicked, cx);
         }
         self.report(done, window, cx);
         // A new group opens its title to be named.
@@ -315,7 +337,7 @@ impl Overview {
         self.act(&Act::HideMany(hidden), window, cx);
     }
 
-    // The linked projects, each a root: picking one stands it alone.
+    // The linked projects, each a root opening like a folder, the others staying beside it.
     fn workspace(&self, atlas: &Atlas, view: &WeakEntity<Self>, cx: &App) -> Vec<Branch> {
         if atlas.projects().is_empty() {
             let link = view.clone();
@@ -333,9 +355,16 @@ impl Overview {
             .filter(|project| shown(atlas, Place::Node((*project).clone()), &id(project)))
             .map(|project| {
                 let node = Node::dir(project);
-                let act = Act::Isolate(Some(project.clone()));
-                let card = self.node_card(atlas, &node, false, act, view, cx);
-                Branch::new(unlinkable(self.hideable(card, &node, view), project, view))
+                let open = atlas.is_open(project);
+                let act = Act::Toggle(node.clone());
+                let card = self.node_card(atlas, &node, open, act, view, cx);
+                let branch =
+                    Branch::new(unlinkable(self.hideable(card, &node, view), project, view))
+                        .open(open);
+                if !open {
+                    return branch;
+                }
+                branch.children(self.entries(atlas, project, view, cx))
             })
             .collect();
         if projects.is_empty() {
@@ -422,7 +451,7 @@ impl Overview {
                     .meta(meta)
                     .on_click(move |_, cx| {
                         let path = path.clone();
-                        opener.update(cx, |_, cx| cx.emit(Event::Open(path))).ok();
+                        opener.update(cx, |this, cx| this.open(path, cx)).ok();
                     })
             }
         };
@@ -491,7 +520,7 @@ impl Overview {
                 .icon(move |size| FileIcon::new(name.clone()).size(size))
                 .on_click(move |_, cx| {
                     let file = file.clone();
-                    opener.update(cx, |_, cx| cx.emit(Event::Open(file))).ok();
+                    opener.update(cx, |this, cx| this.open(file, cx)).ok();
                 });
             let card = file_menu(card, atlas, path);
             return self.grouped(card, atlas, view);

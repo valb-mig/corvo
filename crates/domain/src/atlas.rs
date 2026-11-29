@@ -52,6 +52,11 @@ impl Atlas {
         {
             self.isolate(None);
         }
+        // What was open in a project no longer charted closes.
+        let charted = |path: &Path| projects.iter().any(|project| path.starts_with(project));
+        self.open.retain(|path, _| charted(path));
+        self.dives.retain(|(file, _)| charted(file));
+        self.spread.retain(|dir| charted(dir));
     }
 
     // Stands one project alone as the root, or goes back to all of them. Either way, nothing

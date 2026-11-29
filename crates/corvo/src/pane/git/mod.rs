@@ -140,8 +140,11 @@ impl Ctx {
 pub struct GitWindow {
     ctx: Ctx,
     tab: Tab,
-    // The repository shown; the first one until another is picked.
+    // The repository shown: the one the project in front is in, or the first one, until another
+    // is picked.
     root: Option<PathBuf>,
+    // The project come in front, whose repository is shown as soon as git has read it.
+    follow: Option<PathBuf>,
     changes: Entity<Changes>,
     history: Entity<History>,
     branches: Entity<Branches>,
@@ -172,6 +175,7 @@ impl GitWindow {
             ctx,
             tab: Tab::Changes,
             root: None,
+            follow: None,
             changes,
             history,
             branches,
@@ -220,9 +224,30 @@ impl GitWindow {
         cx.notify();
     }
 
+    // The project in front changed: the repository it is in is shown, as soon as git has read it.
+    pub fn follow(&mut self, project: PathBuf, cx: &mut Context<Self>) {
+        let before = self.root.clone();
+        self.follow = Some(project);
+        self.settle(cx);
+        if self.root != before {
+            self.load(self.tab, cx);
+            cx.notify();
+        }
+    }
+
     // Keeps the repository shown one that is there, and the screen one there is.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let repos = self.ctx.repos.read(cx).repos();
+        let repos = self.ctx.repos.read(cx);
+        if let Some(root) = self
+            .follow
+            .as_deref()
+            .and_then(|project| repos.repo_of(project))
+            .map(|repo| repo.root().to_path_buf())
+        {
+            self.root = Some(root);
+            self.follow = None;
+        }
+        let repos = repos.repos();
         let still = self
             .root
             .as_deref()
@@ -257,6 +282,8 @@ impl GitWindow {
     }
 
     pub fn pick_repo(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        // Picked by hand: the project in front no longer has a say until it changes.
+        self.follow = None;
         if self.root.as_ref() == Some(&root) {
             return;
         }
