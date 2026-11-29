@@ -1,5 +1,0 @@
-# Outline
-
-The row of the active file in the tree of the code's panel opens on its outline: types, functions, methods, fields, constants and enum variants, nested as in the code. What a type's own `impl` blocks hold goes into the type, after its fields, and an `impl` of a trait for it goes in as a child named for the trait; a type that holds more than fields gathers them in a **fields** (or **variants**) row. All is folded but the way to the cursor, which opens as the cursor moves to other lines, the symbol it is in marked with a bar on its left; a folded type tells how many fields and methods it holds. Click a symbol to put the cursor on it; a click on an open one folds it instead, and a click on the active file's row folds or unfolds its outline. It follows the file picked in the tree and the tab picked: only the active file shows its outline, and a file in a language with no outline has none.
-
-The outline comes from tree-sitter (`crates/syntax`), with no language server needed, for Rust, JavaScript, TypeScript, TSX, Python, Java, PHP and Kotlin. It reads the file from disk, so unsaved edits show after the next save.
