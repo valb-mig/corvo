@@ -12,6 +12,7 @@ mod excerpt;
 mod framework;
 mod git;
 mod history;
+mod install;
 mod lang;
 mod languages;
 mod manifest;
@@ -54,6 +55,7 @@ pub use git::{Change, Changed, Doing, Hunk, Mark as HunkMark, Moved, Repo, Stage
 pub use history::{
     Commit, Detail, FileStat, Holders, Log, RefName, Row, Scope as LogScope, graph, totals,
 };
+pub use install::{Install, batch};
 pub use lang::Lang;
 pub use languages::{Census, Share, census, language, languages};
 pub use manifest::{Manifest, Package, manifests};

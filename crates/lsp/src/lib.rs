@@ -7,6 +7,6 @@ mod profile;
 
 pub mod uri;
 
-pub use client::Client;
+pub use client::{Client, installed};
 pub use hub::Hub;
 pub use note::Note;

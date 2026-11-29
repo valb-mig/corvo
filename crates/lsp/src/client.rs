@@ -25,6 +25,8 @@ use crate::{cache, profile};
 
 use gate::{Pull, Shared, Waiter};
 
+pub use limit::installed;
+
 pub struct Client {
     server: String,
     root: PathBuf,

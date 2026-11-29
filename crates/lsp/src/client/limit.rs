@@ -24,6 +24,11 @@ pub fn command(program: &str, mb: u64) -> io::Result<Command> {
     Ok(cmd)
 }
 
+// The program is there to start, on the PATH or where its path says.
+pub fn installed(program: &str) -> bool {
+    find(program).is_some()
+}
+
 fn systemd() -> bool {
     let bus = std::env::var_os("XDG_RUNTIME_DIR")
         .map(|dir| Path::new(&dir).join("bus").exists())

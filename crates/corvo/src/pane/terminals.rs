@@ -163,6 +163,15 @@ impl Terminals {
         self.focus(window, cx);
     }
 
+    // Runs a command line in a terminal of its own, under the name given, in the project in
+    // front: the dev sees it work, and answers what it asks, as a password.
+    pub fn exec(&mut self, name: &str, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.open(None, Some(name.to_owned()), window, cx) {
+            session.type_line(line, true);
+        }
+        self.focus(window, cx);
+    }
+
     pub fn show(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.iter().any(|tab| tab.id == id) {
             self.shown = Some(id);

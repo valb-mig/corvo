@@ -69,6 +69,10 @@ impl Spec {
         &self.args
     }
 
+    pub fn languages(&self) -> &[Lang] {
+        &self.langs
+    }
+
     pub fn serves(&self, lang: Lang) -> bool {
         self.langs.contains(&lang)
     }

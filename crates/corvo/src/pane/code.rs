@@ -759,6 +759,27 @@ impl Code {
         cx.notify();
     }
 
+    // The files open in the languages given, handed to their language server: one installed
+    // since they were opened takes them.
+    pub fn reattach(&mut self, langs: &[Lang], cx: &mut Context<Self>) {
+        let tabs = self.bench.read(cx).tabs();
+        let docs: Vec<(PathBuf, Lang, String)> = self
+            .texts
+            .iter()
+            .filter_map(|(path, text)| {
+                let lang = tabs.get(path).map_or(Lang::Plain, Doc::lang);
+                langs
+                    .contains(&lang)
+                    .then(|| (path.clone(), lang, text.to_string()))
+            })
+            .collect();
+        self.hub.update(cx, |hub, _| {
+            for (path, lang, text) in &docs {
+                hub.attach(path, *lang, text);
+            }
+        });
+    }
+
     // Takes a file's editor away, with all that was kept of it, and tells the language server
     // it closed.
     fn drop_view(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<View> {

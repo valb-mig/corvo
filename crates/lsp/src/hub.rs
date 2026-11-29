@@ -80,6 +80,28 @@ impl Hub {
             .insert(path.to_path_buf(), Track { key, uri, version });
     }
 
+    // Tells the server of a file open while it was not there, once it is: a file it already has
+    // is left as it is.
+    pub fn attach(&mut self, path: &Path, lang: Lang, text: &str) {
+        if !self.docs.contains_key(path) {
+            self.open(path, lang, text);
+        }
+    }
+
+    // Servers once missing whose programs are there now: they are started again for the files
+    // that need them, and said missing again should they go. The languages they serve come back,
+    // for the files open in them to be attached.
+    pub fn found(&mut self, programs: &[String]) -> Vec<Lang> {
+        let mut langs = Vec::new();
+        for spec in self.registry.specs() {
+            if programs.iter().any(|program| program == spec.command()) {
+                self.missing.remove(spec.name());
+                langs.extend_from_slice(spec.languages());
+            }
+        }
+        langs
+    }
+
     pub fn change(
         &mut self,
         path: &Path,

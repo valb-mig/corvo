@@ -47,6 +47,7 @@ use crate::pane::files::{self, Files};
 use crate::pane::finds::{self, Finds};
 use crate::pane::git::{self, GitWindow, Tab as GitTab};
 use crate::pane::hidden::Hidden;
+use crate::pane::missing::{self, Missing};
 use crate::pane::overview::{self, Overview};
 use crate::pane::scripts::{self, Scripts};
 use crate::pane::stack::Stack;
@@ -95,6 +96,10 @@ pub struct Shell {
     anatomies: HashMap<PathBuf, Anatomy>,
     stack: Entity<Stack>,
     stacking: bool,
+    // The language servers the code asked for and did not find, listed under the alert at the
+    // right end of the status bar, each with a way to install it.
+    missing: Entity<Missing>,
+    lacking: bool,
     // The chats of the workspace: the agent bar always over the content, and the chat window,
     // which takes turns with the code over the home.
     agents: Entity<Agents>,
@@ -154,6 +159,7 @@ impl Shell {
         let git = cx.new(|cx| GitWindow::new(repos.clone(), window, cx));
         let hidden = cx.new(|_| Hidden::new(bench.clone(), home.clone()));
         let stack = cx.new(|_| Stack::default());
+        let missing = cx.new(|_| Missing::default());
 
         let (chat_list, trouble) = load_chats(id);
         let (agent_hub, mut agent_events) = corvo_agent::Hub::new(agents());
@@ -211,6 +217,7 @@ impl Shell {
             cx.subscribe_in(&git, window, Self::on_git),
             cx.subscribe_in(&chats, window, Self::on_chats),
             cx.subscribe_in(&scripts, window, Self::on_scripts),
+            cx.subscribe_in(&missing, window, Self::on_missing),
             // What had the keys went away, as a field of the git window when its screen changes or
             // a dialog closes: they go back to the window in front, where its own keys reach it.
             cx.on_focus_lost(window, |this, window, cx| this.rest(window, cx)),
@@ -256,6 +263,8 @@ impl Shell {
                         return;
                     }
                     shell.repos.update(cx, |repos, cx| repos.refresh(cx));
+                    // A server installed meanwhile, as from its terminal, leaves the alert.
+                    shell.recheck(cx);
                     // The patch shown may have changed with the file, its change still the same.
                     if shell.gitting {
                         shell.git.update(cx, |git, cx| git.reread(cx));
@@ -300,6 +309,8 @@ impl Shell {
             anatomies: HashMap::new(),
             stack,
             stacking: false,
+            missing,
+            lacking: false,
             agents,
             dock,
             chats,
@@ -907,6 +918,61 @@ impl Shell {
         }
     }
 
+    // An install picked under the alert runs in a terminal of its own, the terminal window coming
+    // over the home for the dev to follow it and answer what it asks; a page opens in the
+    // browser.
+    fn on_missing(
+        &mut self,
+        _: &Entity<Missing>,
+        event: &missing::Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.lacking = false;
+        match event {
+            missing::Event::Run(name, line) => {
+                self.terminals
+                    .update(cx, |terminals, cx| terminals.exec(name, line, window, cx));
+                self.show_terminal(window, cx);
+            }
+            missing::Event::Open(url) => cx.open_url(url),
+        }
+        cx.notify();
+    }
+
+    // Looks again for the servers missing, off the main thread: those there now leave the list,
+    // and the files open in their languages are handed to them.
+    fn recheck(&mut self, cx: &mut Context<Self>) {
+        let programs = self.missing.read(cx).programs();
+        if programs.is_empty() {
+            return;
+        }
+        let task = cx.background_executor().spawn(async move {
+            programs
+                .into_iter()
+                .filter(|program| corvo_lsp::installed(program))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            if found.is_empty() {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                this.missing
+                    .update(cx, |missing, cx| missing.found(&found, cx));
+                if this.missing.read(cx).is_empty() {
+                    this.lacking = false;
+                }
+                let langs = this.hub.update(cx, |hub, _| hub.found(&found));
+                this.code.update(cx, |code, cx| code.reattach(&langs, cx));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn run_script(
         &mut self,
         root: &Path,
@@ -1273,19 +1339,11 @@ impl Shell {
                 self.code
                     .update(cx, |code, cx| code.diagnose(&path, items, cx));
             }
+            // Listed under the alert of the status bar rather than said over the code.
             Note::Missing { server, hint } => {
-                let label = if hint.starts_with("http") {
-                    "Copy link"
-                } else {
-                    "Copy command"
-                };
-                notice::warn_with_copy(
-                    format!("{server} not found. Install: {hint}"),
-                    label,
-                    hint,
-                    window,
-                    cx,
-                );
+                self.missing
+                    .update(cx, |missing, cx| missing.add(server, &hint, cx));
+                cx.notify();
             }
             Note::Failed { server, message } => {
                 notice::error(format!("{server}: {message}"), window, cx);
@@ -1684,6 +1742,35 @@ impl Shell {
         )
     }
 
+    // The alert of the servers the code did not find, with how many; a click lists them, each
+    // with a way to install it. Opened, they are looked for again.
+    fn missing_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let count = self.missing.read(cx).len();
+        if count == 0 {
+            return None;
+        }
+        let warning = cx.theme().warning;
+        let shell = cx.entity().downgrade();
+        Some(
+            Popup::new("missing", "", self.missing.clone())
+                .anchor(gpui_kit::Anchor::BottomRight)
+                .open(self.lacking)
+                .on_toggle(move |open, _, cx| {
+                    shell
+                        .update(cx, |shell, cx| {
+                            shell.lacking = open;
+                            if open {
+                                shell.recheck(cx);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .child(Icon::new(Glyph::TriangleAlert).small().text_color(warning))
+                .child(div().text_color(warning).child(count.to_string())),
+        )
+    }
+
     // The logos of the main languages of the shown project; a click lists them all, named.
     // What the project in front is built on: its framework, then its languages, most files
     // first.
@@ -1808,10 +1895,17 @@ impl Render for Shell {
             .and_then(|root| self.tongues.get(root))
             .cloned()
             .unwrap_or_default();
-        if framework.is_some() || !shares.is_empty() {
-            status = status
-                .item(div().flex_1())
-                .item(self.stack_item(framework, &shares, cx));
+        let stack = (framework.is_some() || !shares.is_empty())
+            .then(|| self.stack_item(framework, &shares, cx));
+        let missing = self.missing_item(cx);
+        if stack.is_some() || missing.is_some() {
+            status = status.item(div().flex_1());
+        }
+        if let Some(item) = stack {
+            status = status.item(item);
+        }
+        if let Some(item) = missing {
+            status = status.item(item);
         }
 
         v_flex()
