@@ -1198,6 +1198,8 @@ dependencies = [
  "corvo-domain",
  "gpui-kit",
  "lsp-types",
+ "tree-sitter",
+ "tree-sitter-just",
 ]
 
 [[package]]
@@ -7087,6 +7089,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d727acca406c0020cffc6cf35516764f36c8e3dc4408e5ebe2cb35a947ec471"
 dependencies = [
  "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-just"
+version = "0.2.0"
+dependencies = [
+ "cc",
+ "tree-sitter",
  "tree-sitter-language",
 ]
 

@@ -8,6 +8,7 @@ pub fn id(lang: Lang) -> &'static str {
         Lang::Java => "java",
         Lang::JavaScript => "javascript",
         Lang::Json => "json",
+        Lang::Just => "just",
         Lang::Kotlin => "kotlin",
         Lang::Markdown => "markdown",
         Lang::Php => "php",
