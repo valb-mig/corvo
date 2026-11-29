@@ -1099,22 +1099,18 @@ impl Shell {
         }
     }
 
-    // Asks for a folder and links it to the workspace.
+    // Asks for folders, any number of them, and links them to the workspace.
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
-            multiple: false,
+            multiple: true,
             prompt: Some("Link".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = picked.await;
             this.update_in(cx, |this, window, cx| match result {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        this.link(path, window, cx);
-                    }
-                }
+                Ok(Ok(Some(paths))) => this.link(paths, window, cx),
                 Ok(Ok(None)) | Err(_) => {}
                 Ok(Err(err)) => notice::error(err.to_string(), window, cx),
             })
@@ -1123,11 +1119,18 @@ impl Shell {
         .detach();
     }
 
-    fn link(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    // Links the folders to the workspace, the first one linked coming in front.
+    fn link(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.id;
-        match self.spaces.update(cx, |spaces, _| spaces.link(id, &path)) {
-            Ok(()) => self.show(Some(path), window, cx),
-            Err(err) => notice::error(err.to_string(), window, cx),
+        let mut linked = Vec::new();
+        for path in paths {
+            match self.spaces.update(cx, |spaces, _| spaces.link(id, &path)) {
+                Ok(()) => linked.push(path),
+                Err(err) => notice::error(format!("{}: {err}", path.display()), window, cx),
+            }
+        }
+        if let Some(first) = linked.into_iter().next() {
+            self.show(Some(first), window, cx);
         }
     }
 
