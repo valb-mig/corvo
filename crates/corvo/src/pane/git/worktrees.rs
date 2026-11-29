@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use corvo_domain::{Chat, Op, Refs, Repo, Worktree};
+use corvo_ui::drawer::{self, Drawer};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -18,6 +19,9 @@ use super::{Ctx, Event};
 use crate::agents::Agents;
 use crate::palette::{Offer, finds};
 
+// How wide the list of worktrees floats on the right.
+const PANEL: f32 = 420.;
+
 // A worktree as the list shows it: the folder, and how it stands as git last read it there.
 #[derive(Clone)]
 struct Tree {
@@ -28,8 +32,9 @@ struct Tree {
 
 // The folders checked out from the repository shown: the main one and those added with git
 // worktree, an agent's among them. Each shows its branch, what changed in it and how far it went
-// from the main branch, and the chat working in it; the one picked is set against the main
-// branch, to review what was done there and merge it.
+// from the main branch, and the chat working in it, on a list floating on the right; the one
+// picked is set against the main branch in the middle, to review what was done there and merge
+// it.
 pub struct Worktrees {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -38,6 +43,7 @@ pub struct Worktrees {
     refs: Option<Refs>,
     picked: Option<PathBuf>,
     compare: Entity<Compare>,
+    panel: bool,
     _reading: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -54,6 +60,7 @@ impl Worktrees {
             refs: None,
             picked: None,
             compare,
+            panel: true,
             _reading: None,
             _subs: subs,
         }
@@ -80,6 +87,16 @@ impl Worktrees {
             .iter()
             .filter(|t| !t.tree.main)
             .any(|t| self.chat_in(&t.tree.path, cx).is_some_and(Chat::is_working))
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.panel
+    }
+
+    pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        self.panel = !self.panel;
+        cx.notify();
+        self.panel
     }
 
     pub fn show(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -499,6 +516,7 @@ impl Worktrees {
                     .flex_shrink_0()
                     .gap_2p5()
                     .px_4()
+.when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
@@ -639,67 +657,59 @@ impl Render for Worktrees {
             .map(|(ix, t)| self.card(ix, t, cx))
             .collect();
         let detail = self.detail(cx);
-        h_flex()
-            .size_full()
-            .child(
-                v_flex()
-                    .w(px(420.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .h(px(40.))
-                            .px_3()
-                            .gap_2()
-                            .flex_shrink_0()
-                            .border_b_1()
-                            .border_color(border)
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Worktrees"))
-                            .child(
-                                div()
+        let panel = self.panel.then(|| {
+            Drawer::new("git-tree-panel")
+                .width(PANEL)
+                .child(
+                    h_flex()
+                        .h(px(40.))
+                        .px_3()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(div().font_weight(FontWeight::MEDIUM).child("Worktrees"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(self.trees.len().to_string()),
+                        )
+                        .child(div().flex_1())
+                        .child(new),
+                )
+                .child(
+                    v_flex()
+                        .id("git-tree-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .py_1p5()
+                        .gap_0p5()
+                        .children(cards)
+                        .when(prunable, |l| {
+                            l.child(
+                                h_flex()
+                                    .mx_3()
+                                    .mt_2()
+                                    .gap_2()
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(self.trees.len().to_string()),
+                                    .child(Icon::new(Glyph::CircleAlert).xsmall())
+                                    .child(div().flex_1().child("A worktree whose folder is gone"))
+                                    .child(
+                                        Button::new("git-prune")
+                                            .ghost()
+                                            .xsmall()
+                                            .label("Prune")
+                                            .on_click(move |_, window, cx| {
+                                                prune_ctx.act(Op::PruneWorktrees, window, cx)
+                                            }),
+                                    ),
                             )
-                            .child(div().flex_1())
-                            .child(new),
-                    )
-                    .child(
-                        v_flex()
-                            .id("git-tree-list")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .py_1p5()
-                            .gap_0p5()
-                            .children(cards)
-                            .when(prunable, |l| {
-                                l.child(
-                                    h_flex()
-                                        .mx_3()
-                                        .mt_2()
-                                        .gap_2()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(Icon::new(Glyph::CircleAlert).xsmall())
-                                        .child(
-                                            div().flex_1().child("A worktree whose folder is gone"),
-                                        )
-                                        .child(
-                                            Button::new("git-prune")
-                                                .ghost()
-                                                .xsmall()
-                                                .label("Prune")
-                                                .on_click(move |_, window, cx| {
-                                                    prune_ctx.act(Op::PruneWorktrees, window, cx)
-                                                }),
-                                        ),
-                                )
-                            }),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(detail))
+                        }),
+                )
+        });
+        div().relative().size_full().child(detail).children(panel)
     }
 }

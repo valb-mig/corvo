@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use corvo_domain::{Commit, Detail, Holders, Log, LogScope, Op, RefName, Reset, Row, graph};
+use corvo_ui::drawer::{self, Drawer};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::diff::Diff;
@@ -18,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::parts::{
-    self, PatchView, ago_text, ask_name, badge, note, ref_pill, row, since, stat_row,
+    self, PatchView, ago_text, ask_name, badge, note, ref_pill, ref_pill_fit, row, since, stat_row,
 };
 use super::{Ctx, short};
 use crate::palette::{Offer, finds};
@@ -26,12 +27,17 @@ use crate::palette::{Offer, finds};
 // The height of a commit's row, and the room each lane of the graph takes.
 const ROW: f32 = 28.;
 const LANE: f32 = 14.;
+// How wide the list of commits floats on the right, and the most of a row the names pointing at
+// a commit take, so its message keeps some room.
+const PANEL: f32 = 480.;
+const REFS: f32 = 170.;
 // How long typing in the filter waits before looking again.
 const SETTLE: Duration = Duration::from_millis(250);
 
-// The history of the repository shown: its commits newest first, with the graph of the branches
-// beside them, filtered by a text or by a branch, or the reflog; and the commit picked opened on
-// the right, with its message, where it is, what can be done to it, its files and their patch.
+// The history of the repository shown: the commit picked in the middle, with its message, where
+// it is, what can be done to it, its files and their patch; and floating on the right its commits
+// newest first, with the graph of the branches beside them, filtered by a text or by a branch, or
+// the reflog.
 pub struct History {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -52,6 +58,7 @@ pub struct History {
     file: Option<String>,
     patch: Entity<PatchView>,
     scroll: UniformListScrollHandle,
+    panel: bool,
     _reading: Option<Task<()>>,
     _opening: Option<Task<()>>,
     _typing: Option<Task<()>>,
@@ -90,11 +97,22 @@ impl History {
             file: None,
             patch,
             scroll: UniformListScrollHandle::new(),
+            panel: true,
             _reading: None,
             _opening: None,
             _typing: None,
             _subs: subs,
         }
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.panel
+    }
+
+    pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        self.panel = !self.panel;
+        cx.notify();
+        self.panel
     }
 
     pub fn show(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -346,7 +364,13 @@ impl History {
                     .size_full(),
                 )
         });
-        let refs: Vec<AnyElement> = commit.refs.iter().map(|r| ref_pill(r, cx)).collect();
+        let refs = (!commit.refs.is_empty()).then(|| {
+            h_flex()
+                .gap_1()
+                .min_w_0()
+                .max_w(px(REFS))
+                .children(commit.refs.iter().map(|r| ref_pill_fit(r, cx)))
+        });
         let note = commit.note.clone();
         let item = row(("git-commit", ix), on, cx)
             .h(px(ROW))
@@ -618,6 +642,7 @@ impl History {
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
+                    .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .child(
                         div()
                             .text_base()
@@ -763,20 +788,17 @@ impl History {
 
 impl Render for History {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        h_flex()
+        let panel = self.panel.then(|| {
+            Drawer::new("git-history-panel")
+                .width(PANEL)
+                .child(self.head(cx))
+                .child(self.list(cx))
+        });
+        div()
+            .relative()
             .size_full()
-            .child(
-                v_flex()
-                    .w(px(560.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(theme.border)
-                    .child(self.head(cx))
-                    .child(self.list(cx)),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(self.detail(cx)))
+            .child(self.detail(cx))
+            .children(panel)
     }
 }
 

@@ -1385,11 +1385,11 @@ impl Shell {
         if let Some(tools) = tools {
             bar = bar.tool(tools);
         }
-        // Only the changes float a panel, the list of files.
-        if tab == GitTab::Changes {
+        // Each screen but the conflicts floats its list on the right.
+        if let Some(tooltip) = tab.panel() {
             bar = bar.panel(
                 self.git.read(cx).has_panel(cx),
-                "Changed files (Ctrl+B)",
+                tooltip,
                 self.panel_button(cx),
             );
         }
