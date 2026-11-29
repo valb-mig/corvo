@@ -31,7 +31,7 @@ use gpui_kit::{
     AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity,
     FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    px,
 };
 use lsp_types::Position;
 
@@ -379,28 +379,23 @@ impl Shell {
         self.pick(project, window, cx);
     }
 
-    // The project in front, beside the workspace's name in the title bar; with several linked, a
-    // click lists them, and a pick brings one in front.
+    // The project in front, beside the workspace's name in the title bar; a click lists the
+    // projects linked, a pick brings one in front, and more folders are linked from there.
     pub fn picker(&self, view: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
         let front = self.bench.read(cx).project()?.to_path_buf();
         let projects = self.linked(cx);
-        let several = projects.len() > 1;
-        let button = Button::new("front-project")
-            .ghost()
-            .small()
-            .child(
-                h_flex()
-                    .gap_1p5()
-                    .child(Icon::new(Glyph::Folder).xsmall())
-                    .child(name_of(&front)),
-            )
-            .when(several, |button| button.dropdown_caret(true))
-            .tooltip("Project in front");
-        if !several {
-            return Some(button.into_any_element());
-        }
         Some(
-            button
+            Button::new("front-project")
+                .ghost()
+                .small()
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .child(Icon::new(Glyph::Folder).xsmall())
+                        .child(name_of(&front)),
+                )
+                .dropdown_caret(true)
+                .tooltip("Project in front")
                 .dropdown_menu(move |menu: PopupMenu, _, _| {
                     let mut menu = menu.label("Projects");
                     for project in &projects {
@@ -419,7 +414,14 @@ impl Shell {
                                 }),
                         );
                     }
-                    menu
+                    let linker = view.clone();
+                    menu.separator().item(
+                        PopupMenuItem::new("Link folder…")
+                            .icon(Glyph::FolderPlus)
+                            .on_click(move |_, window, cx| {
+                                linker.update(cx, |shell, cx| shell.browse(window, cx)).ok();
+                            }),
+                    )
                 })
                 .into_any_element(),
         )
@@ -1725,7 +1727,6 @@ impl Render for Shell {
         };
         let shell = cx.entity().downgrade();
         let coder = cx.entity().downgrade();
-        let linker = cx.entity().downgrade();
         let termer = cx.entity().downgrade();
         let terminal_tip = if self.terming {
             "Put the terminal away (Ctrl+Shift+J)"
@@ -1746,13 +1747,6 @@ impl Render for Shell {
                         termer
                             .update(cx, |shell, cx| shell.toggle_terminal(window, cx))
                             .ok();
-                    },
-                ),
-            )
-            .item(
-                Action::new("link", Glyph::FolderPlus, "Link folder…").on_click(
-                    move |window, cx| {
-                        linker.update(cx, |shell, cx| shell.browse(window, cx)).ok();
                     },
                 ),
             )
