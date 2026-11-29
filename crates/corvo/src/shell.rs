@@ -23,16 +23,20 @@ use corvo_ui::window_bar::{PaletteField, WindowBar};
 use corvo_ui::{motion, notice};
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity,
     FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
+    PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use lsp_types::Position;
 
 use crate::agents::{self, Agents};
+use crate::home::tilde;
 use crate::palette::{self, Listed, Offer, Search};
 use crate::pane::chats::{self, ChatWindow};
 use crate::pane::code::{self, Code};
@@ -326,7 +330,7 @@ impl Shell {
         self.terminals.read(cx).running()
     }
 
-    fn linked(&self, cx: &Context<Self>) -> Vec<PathBuf> {
+    fn linked(&self, cx: &App) -> Vec<PathBuf> {
         self.spaces
             .read(cx)
             .get(self.id)
@@ -366,6 +370,59 @@ impl Shell {
         if self.bench.read(cx).project() != Some(project.as_path()) {
             self.front(Some(project), window, cx);
         }
+    }
+
+    // A project picked from the title bar: in front, and in sight on the home.
+    fn pick_from_bar(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.home
+            .update(cx, |home, cx| home.look_at(&project, window, cx));
+        self.pick(project, window, cx);
+    }
+
+    // The project in front, beside the workspace's name in the title bar; with several linked, a
+    // click lists them, and a pick brings one in front.
+    pub fn picker(&self, view: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
+        let front = self.bench.read(cx).project()?.to_path_buf();
+        let projects = self.linked(cx);
+        let several = projects.len() > 1;
+        let button = Button::new("front-project")
+            .ghost()
+            .small()
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .child(Icon::new(Glyph::Folder).xsmall())
+                    .child(name_of(&front)),
+            )
+            .when(several, |button| button.dropdown_caret(true))
+            .tooltip("Project in front");
+        if !several {
+            return Some(button.into_any_element());
+        }
+        Some(
+            button
+                .dropdown_menu(move |menu: PopupMenu, _, _| {
+                    let mut menu = menu.label("Projects");
+                    for project in &projects {
+                        let (view, picked) = (view.clone(), project.clone());
+                        let label = format!("{}   {}", name_of(project), tilde(project));
+                        menu = menu.item(
+                            PopupMenuItem::new(label)
+                                .icon(Glyph::Folder)
+                                .checked(*project == front)
+                                .on_click(move |_, window, cx| {
+                                    let picked = picked.clone();
+                                    view.update(cx, |shell, cx| {
+                                        shell.pick_from_bar(picked, window, cx)
+                                    })
+                                    .ok();
+                                }),
+                        );
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
     }
 
     // Reads the scripts of the project in front off the main thread, showing those read before
@@ -1805,6 +1862,14 @@ fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Pr
             .or_else(std::env::home_dir)
             .unwrap_or_else(std::env::temp_dir)
     })
+}
+
+// A project by its folder's name.
+fn name_of(project: &Path) -> String {
+    project
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| project.display().to_string())
 }
 
 // An offer as a row of the palette: its icon, its name, and what tells it apart, muted.

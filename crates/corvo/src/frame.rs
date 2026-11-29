@@ -1,11 +1,12 @@
 use corvo_domain::{Doc, Uuid, Workbench, Workspaces};
 use corvo_fs::LocalFs;
 use corvo_syntax::TreeSitter;
-use corvo_ui::button::Button;
 use corvo_ui::notice;
 use corvo_ui::titlebar::TitleBar;
-use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::{IconName, WindowExt as _, v_flex};
+use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::button::{Button as Trigger, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div,
@@ -66,6 +67,20 @@ impl Frame {
         self.leave(Self::home, window, cx);
     }
 
+    // Leaves the workspace for another one, which opens as the list opens it.
+    fn switch(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.stage, Stage::Shell { id: now, .. } if *now == id) {
+            return;
+        }
+        let then = move |frame: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if let Err(err) = frame.spaces.update(cx, |spaces, _| spaces.pick(id)) {
+                notice::error(err.to_string(), window, cx);
+            }
+            frame.enter(id, window, cx);
+        };
+        self.leave(then, window, cx);
+    }
+
     fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = cx.new(|cx| Home::new(self.spaces.clone(), self.facts.clone(), window, cx));
         self._subs = vec![cx.subscribe_in(&home, window, Self::on_home)];
@@ -81,7 +96,7 @@ impl Frame {
     // asked first while a terminal runs something, which leaving stops.
     fn leave(
         &mut self,
-        then: fn(&mut Self, &mut Window, &mut Context<Self>),
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Clone + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -116,7 +131,7 @@ impl Frame {
             .into();
         let view = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
+            let (view, then) = (view.clone(), then.clone());
             alert
                 .title("Stop what runs in the terminals?")
                 .description(format!("{what}. Leaving the workspace stops it."))
@@ -130,34 +145,69 @@ impl Frame {
         });
     }
 
-    // The name in the middle of the bar on top: the workspace's, or the app's on the home.
-    fn title(&self, cx: &App) -> SharedString {
-        match &self.stage {
-            Stage::Home(_) => "corvo".into(),
-            Stage::Shell { id, .. } => self
-                .spaces
-                .read(cx)
-                .get(*id)
-                .map(|space| space.name().to_owned())
-                .unwrap_or_default()
-                .into(),
-        }
+    // The name in the middle of the bar on top: the app's on the home; in a workspace, its name,
+    // a click listing the workspaces to switch to.
+    fn title(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Stage::Shell { id: current, .. } = &self.stage else {
+            return SharedString::from("corvo").into_any_element();
+        };
+        let current = *current;
+        let spaces: Vec<(Uuid, String, usize)> = self
+            .spaces
+            .read(cx)
+            .items()
+            .iter()
+            .map(|space| (space.id(), space.name().to_owned(), space.projects().len()))
+            .collect();
+        let name = spaces
+            .iter()
+            .find(|(id, ..)| *id == current)
+            .map(|(_, name, _)| name.clone())
+            .unwrap_or_default();
+        let view = cx.entity().downgrade();
+        Trigger::new("workspace")
+            .ghost()
+            .small()
+            .label(name)
+            .dropdown_caret(true)
+            .tooltip("Switch workspace")
+            .dropdown_menu(move |menu: PopupMenu, _, _| {
+                let mut menu = menu.label("Workspaces");
+                for (id, name, projects) in &spaces {
+                    let held = match projects {
+                        0 => "no projects".to_owned(),
+                        1 => "1 project".to_owned(),
+                        n => format!("{n} projects"),
+                    };
+                    let (view, id) = (view.clone(), *id);
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{name}   {held}"))
+                            .icon(Glyph::Folders)
+                            .checked(id == current)
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |frame, cx| frame.switch(id, window, cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                let back = view.clone();
+                menu.separator().item(
+                    PopupMenuItem::new("All workspaces")
+                        .icon(Glyph::LayoutGrid)
+                        .on_click(move |_, window, cx| {
+                            back.update(cx, |frame, cx| frame.back(window, cx)).ok();
+                        }),
+                )
+            })
+            .into_any_element()
     }
 
-    // The way back to the home, on the left of the bar while in a workspace.
-    fn heading(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Stage::Shell { .. } = &self.stage else {
+    // The project in front, beside the workspace's name while in a workspace.
+    fn front(&self, cx: &App) -> Option<AnyElement> {
+        let Stage::Shell { shell, .. } = &self.stage else {
             return None;
         };
-        let view = cx.entity().downgrade();
-        Some(
-            Button::ghost("back")
-                .icon(IconName::ChevronLeft)
-                .on_click(move |_, window, cx| {
-                    view.update(cx, |frame, cx| frame.back(window, cx)).ok();
-                })
-                .into_any_element(),
-        )
+        shell.read(cx).picker(shell.downgrade(), cx)
     }
 }
 
@@ -177,7 +227,7 @@ impl Render for Frame {
                         view.update(cx, |frame, cx| frame.close(window, cx)).ok();
                     })
                     .title(self.title(cx))
-                    .children(self.heading(cx)),
+                    .beside(self.front(cx)),
             )
             .child(div().flex_1().min_h_0().child(body))
     }
