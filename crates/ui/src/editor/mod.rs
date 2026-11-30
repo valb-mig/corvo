@@ -71,7 +71,8 @@ pub fn diagnose(state: &mut State, items: Vec<Diagnostic>, cx: &mut Context<Stat
 const LIGHT_FROM: usize = 32 * 1024;
 const RUST_LIGHT: &str = "rust-light";
 
-// gpui-component brings no grammar for justfiles; corvo brings one of its own, under `vendor/`.
+// gpui-component brings no grammar for justfiles; corvo brings tree-sitter-just, with queries of
+// its own.
 const JUST: &str = "just";
 const JUST_HIGHLIGHTS: &str = include_str!("just/highlights.scm");
 const JUST_INJECTIONS: &str = include_str!("just/injections.scm");

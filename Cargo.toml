@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Grammars copied in rather than taken from crates.io: dependencies of corvo, not crates of it.
-exclude = ["vendor/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -36,7 +34,9 @@ url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 tree-sitter = "0.26"
 tree-sitter-java = "0.23"
-tree-sitter-just = { path = "vendor/tree-sitter-just" }
+# The commit of casey/tree-sitter-just#210, which takes `tree-sitter ~0.25` out of its dependencies:
+# released as is, it can't build beside the 0.26 above. Back to crates.io once that is released.
+tree-sitter-just = { git = "https://github.com/casey/tree-sitter-just", rev = "7ead8c37b1d55231c677f66862d3cb87411bf115" }
 tree-sitter-javascript = "0.23"
 tree-sitter-kotlin-sg = "0.4"
 tree-sitter-php = "0.24"
