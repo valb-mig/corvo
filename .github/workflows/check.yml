@@ -19,7 +19,7 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # What gpui links on Linux: xcb and xkbcommon, with fontconfig and freetype found by pkg-config.
       - name: Install system libraries
@@ -29,10 +29,9 @@ jobs:
             pkg-config libfontconfig-dev libfreetype-dev \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
 
-      # Reads rust-toolchain.toml, and caches the build between runs.
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          rustflags: ""
+      # Reads rust-toolchain.toml, caches the build between runs, and denies warnings through
+      # CARGO_BUILD_WARNINGS rather than RUSTFLAGS.
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
 
       - uses: taiki-e/install-action@v2
         with:
