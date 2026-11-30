@@ -108,3 +108,27 @@ fn closing_under_a_folder_closes_only_what_it_holds() {
     assert_eq!(names(&tabs), ["b.rs"]);
     assert_eq!(tabs.active().map(|doc| doc.name()), Some("b.rs"));
 }
+
+#[test]
+fn files_of_the_same_name_are_told_apart_by_the_fewest_folders() {
+    let mut tabs = Tabs::new();
+    for path in [
+        "/p/crates/corvo/src/pane/git/mod.rs",
+        "/p/crates/corvo/src/pane/mod.rs",
+        "/p/crates/corvo/src/shell.rs",
+        "/a/src/main.rs",
+        "/b/src/main.rs",
+    ] {
+        tabs.open(Path::new(path));
+    }
+    assert_eq!(
+        tabs.apart(),
+        [
+            Some("git".to_owned()),
+            Some("pane".to_owned()),
+            None,
+            Some("a/src".to_owned()),
+            Some("b/src".to_owned()),
+        ]
+    );
+}

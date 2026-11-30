@@ -14,7 +14,16 @@ fn detects_by_extension() {
 }
 
 #[test]
+fn detects_a_justfile_by_its_name() {
+    assert_eq!(Lang::of(Path::new("justfile")), Lang::Just);
+    assert_eq!(Lang::of(Path::new("app/Justfile")), Lang::Just);
+    assert_eq!(Lang::of(Path::new(".justfile")), Lang::Just);
+    assert_eq!(Lang::of(Path::new("tasks/release.just")), Lang::Just);
+}
+
+#[test]
 fn falls_back_to_plain() {
     assert_eq!(Lang::of(Path::new("LICENSE")), Lang::Plain);
     assert_eq!(Lang::of(Path::new("photo.png")), Lang::Plain);
+    assert_eq!(Lang::of(Path::new("justfile.bak")), Lang::Plain);
 }

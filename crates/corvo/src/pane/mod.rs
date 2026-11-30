@@ -5,6 +5,7 @@ pub mod files;
 pub mod finds;
 pub mod git;
 pub mod hidden;
+pub mod missing;
 pub mod overview;
 pub mod screen;
 pub mod scripts;

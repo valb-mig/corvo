@@ -1,7 +1,7 @@
 use agent_client_protocol_schema::v1::{
-    ContentBlock, PermissionOption, PermissionOptionKind, SessionConfigKind, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState, StopReason,
-    ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdateFields, ToolKind,
+    ContentBlock, Meta, PermissionOption, PermissionOptionKind, SessionConfigKind,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState,
+    StopReason, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdateFields, ToolKind,
 };
 use corvo_domain::{Answer, Choice, Diff, End, Options, Pick, Status, Step, StepKind};
 use serde_json::Value;
@@ -19,6 +19,10 @@ pub struct Patch {
     pub target: Option<String>,
     pub diffs: Option<Vec<Diff>>,
     pub output: Option<String>,
+    // What a command printed since, told apart from the step's content: it adds to its output.
+    pub printed: Option<String>,
+    // The command goes on in the background, or its terminal exited.
+    pub background: Option<bool>,
 }
 
 impl Patch {
@@ -41,6 +45,13 @@ impl Patch {
         if let Some(output) = &self.output {
             step.set_output(output.clone());
         }
+        if let Some(printed) = &self.printed {
+            step.set_output(format!("{}{printed}", step.output()));
+        }
+        // Only a command tells when it ends, by its terminal.
+        if let Some(background) = self.background {
+            step.set_background(background && step.kind() == StepKind::Run);
+        }
     }
 
     pub fn step(&self, id: &str) -> Step {
@@ -51,6 +62,7 @@ impl Patch {
 }
 
 pub fn call(call: &ToolCall) -> Patch {
+    let meta = call.meta.as_ref();
     Patch {
         kind: Some(kind(&call.kind)),
         title: Some(call.title.clone()),
@@ -61,10 +73,12 @@ pub fn call(call: &ToolCall) -> Patch {
         ),
         diffs: Some(diffs(&call.content)),
         output: Some(output(&call.content, call.raw_output.as_ref())),
+        printed: printed(meta),
+        background: background(call.raw_input.as_ref(), meta),
     }
 }
 
-pub fn update(fields: &ToolCallUpdateFields) -> Patch {
+pub fn update(fields: &ToolCallUpdateFields, meta: Option<&Meta>) -> Patch {
     let diffs = fields.content.as_deref().map(diffs);
     let output = fields
         .content
@@ -85,6 +99,8 @@ pub fn update(fields: &ToolCallUpdateFields) -> Patch {
         ),
         diffs: diffs.filter(|diffs| !diffs.is_empty()),
         output,
+        printed: printed(meta),
+        background: background(fields.raw_input.as_ref(), meta),
     }
 }
 
@@ -131,6 +147,28 @@ fn target(path: Option<&std::path::PathBuf>, input: Option<&Value>) -> Option<St
             ),
             _ => None,
         })
+}
+
+// What a command printed, sent apart from the step's content to a client that shows terminals,
+// in pieces that add up.
+fn printed(meta: Option<&Meta>) -> Option<String> {
+    meta?
+        .get("terminal_output")?
+        .get("data")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+// A command asked to run in the background goes on there after its step is done, until news
+// that its terminal exited.
+fn background(input: Option<&Value>, meta: Option<&Meta>) -> Option<bool> {
+    if meta.is_some_and(|meta| meta.contains_key("terminal_exit")) {
+        return Some(false);
+    }
+    input?
+        .get("run_in_background")?
+        .as_bool()
+        .filter(|asked| *asked)
 }
 
 fn diffs(content: &[ToolCallContent]) -> Vec<Diff> {

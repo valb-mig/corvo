@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use corvo_domain::{Profile, Uuid};
 use corvo_ui::button::Button;
 use corvo_ui::field;
+use corvo_ui::framework_icon::FrameworkIcon;
 use corvo_ui::language_icon::{LanguageIcon, logo, tint};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::tag::Tag;
@@ -285,6 +286,8 @@ impl Home {
             return self.lost(id, ix, project, &name, cx);
         }
 
+        // The framework the project is built on, else the language most of it is written in.
+        let framework = profile.as_ref().and_then(Profile::framework);
         let top = profile
             .as_ref()
             .and_then(|profile| profile.shares().first())
@@ -299,9 +302,14 @@ impl Home {
             .border_1()
             .border_color(theme.border)
             .bg(theme.secondary)
-            .child(match top {
-                Some(language) => LanguageIcon::new(language).size(px(18.)).into_any_element(),
-                None => Icon::new(Glyph::Folder)
+            .child(match (framework, top) {
+                (Some(framework), _) => FrameworkIcon::new(framework)
+                    .size(px(18.))
+                    .into_any_element(),
+                (None, Some(language)) => {
+                    LanguageIcon::new(language).size(px(18.)).into_any_element()
+                }
+                (None, None) => Icon::new(Glyph::Folder)
                     .small()
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
@@ -313,6 +321,10 @@ impl Home {
             };
             Tag::secondary().xsmall().child(label)
         });
+        let stamps = framework
+            .map(|framework| Tag::secondary().xsmall().child(framework))
+            .into_iter()
+            .chain(stamps);
         let head = h_flex()
             .gap_3()
             .child(tile)

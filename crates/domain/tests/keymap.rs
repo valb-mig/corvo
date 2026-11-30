@@ -142,3 +142,19 @@ fn alt_and_a_number_show_a_screen_of_the_git_window() {
     assert_eq!(screen("alt-6"), Some(Command::GitConflicts));
     assert_eq!(screen("alt-down"), Some(Command::GitNextRepo));
 }
+
+#[test]
+fn ctrl_shift_plus_and_minus_resize_the_code_from_anywhere() {
+    let keymap = Keymap::default();
+    let global = |chord: &str| {
+        keymap
+            .bindings()
+            .iter()
+            .find(|b| b.chord() == chord && b.scope() == Scope::Global)
+            .map(Binding::command)
+    };
+    assert_eq!(global("ctrl-+"), Some(Command::GrowCode));
+    assert_eq!(global("ctrl-_"), Some(Command::ShrinkCode));
+    assert_eq!(global("ctrl-shift-add"), Some(Command::GrowCode));
+    assert_eq!(global("ctrl-shift-subtract"), Some(Command::ShrinkCode));
+}

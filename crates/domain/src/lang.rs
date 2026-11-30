@@ -8,6 +8,7 @@ pub enum Lang {
     Java,
     JavaScript,
     Json,
+    Just,
     Kotlin,
     Markdown,
     Php,
@@ -22,6 +23,15 @@ pub enum Lang {
 
 impl Lang {
     pub fn of(path: &Path) -> Self {
+        // A justfile has no extension to tell it by, only its name, in any case: `just` finds it so.
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_ascii_lowercase);
+        if let Some("justfile" | ".justfile") = name.as_deref() {
+            return Self::Just;
+        }
+
         let ext = path
             .extension()
             .and_then(|ext| ext.to_str())
@@ -34,6 +44,7 @@ impl Lang {
             Some("java") => Self::Java,
             Some("js" | "mjs" | "cjs" | "jsx") => Self::JavaScript,
             Some("json" | "jsonc") => Self::Json,
+            Some("just") => Self::Just,
             Some("kt" | "kts") => Self::Kotlin,
             Some("md" | "markdown") => Self::Markdown,
             Some("php" | "phtml") => Self::Php,

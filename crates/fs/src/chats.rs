@@ -39,6 +39,8 @@ enum Kept {
         secs: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<KeptEnd>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unasked: bool,
     },
     Switch {
         agent: String,
@@ -133,6 +135,7 @@ impl From<&Entry> for Kept {
                     End::Stopped => KeptEnd::Stopped,
                     End::Failed(why) => KeptEnd::Failed { why: why.clone() },
                 }),
+                unasked: reply.is_unasked(),
             },
         }
     }
@@ -149,6 +152,7 @@ impl From<Kept> for Entry {
                 started,
                 secs,
                 end,
+                unasked,
             } => Entry::Reply(Reply::kept(
                 agent,
                 parts.into_iter().map(Part::from).collect(),
@@ -159,6 +163,7 @@ impl From<Kept> for Entry {
                     KeptEnd::Failed { why } => End::Failed(why),
                 }),
                 secs,
+                unasked,
             )),
         }
     }

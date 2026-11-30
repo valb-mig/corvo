@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Grammars copied in rather than taken from crates.io: dependencies of corvo, not crates of it.
+exclude = ["vendor/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -34,6 +36,7 @@ url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 tree-sitter = "0.26"
 tree-sitter-java = "0.23"
+tree-sitter-just = { path = "vendor/tree-sitter-just" }
 tree-sitter-javascript = "0.23"
 tree-sitter-kotlin-sg = "0.4"
 tree-sitter-php = "0.24"
@@ -43,3 +46,5 @@ tree-sitter-typescript = "0.23"
 
 [profile.dev.package."*"]
 opt-level = 3
+# Lines are enough to follow a backtrace through a dependency; the rest of its debug info only weighs on every link.
+debug = "line-tables-only"

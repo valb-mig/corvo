@@ -149,6 +149,15 @@ impl Agents {
         if text.is_empty() && images.is_empty() {
             return false;
         }
+        // What the agent took up on its own gives way to the dev: the agent hears them in it.
+        if let Some(chat) = self.chats.active_mut()
+            && chat.reply_mut().is_some_and(|reply| reply.is_unasked())
+        {
+            let id = chat.id();
+            chat.end(End::Done, now());
+            self.thinking.remove(&id);
+            self.save(id, cx);
+        }
         if self.chats.active().is_some_and(Chat::is_working) {
             cx.emit(Note::Notice(
                 "The agent is still working: stop it or wait for it".to_owned(),
@@ -196,10 +205,17 @@ impl Agents {
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(chat) = self.chats.active()
+        if let Some(chat) = self.chats.active_mut()
             && chat.is_working()
         {
-            self.hub.cancel(chat.id());
+            let id = chat.id();
+            self.hub.cancel(id);
+            // No reply to a prompt will close what the agent took up on its own.
+            if chat.reply_mut().is_some_and(|reply| reply.is_unasked()) {
+                chat.end(End::Stopped, now());
+                self.thinking.remove(&id);
+                self.save(id, cx);
+            }
         }
         cx.notify();
     }
@@ -342,17 +358,30 @@ impl Agents {
             }
             Event::Text { chat, text } => {
                 self.thinking.remove(&chat);
-                if let Some(reply) = self.reply(chat) {
+                if let Some(reply) = self.live(chat) {
                     reply.say(&text);
                 }
             }
             Event::Thinking { chat } => {
-                self.thinking.insert(chat);
+                if self.live(chat).is_some() {
+                    self.thinking.insert(chat);
+                }
             }
             Event::Step { chat, id, patch } => {
-                self.thinking.remove(&chat);
-                if let Some(reply) = self.reply(chat) {
-                    upsert(reply, &id, &patch);
+                let Some(kept) = self.chats.get_mut(chat) else {
+                    return;
+                };
+                if let Some(step) = kept.reply_mut().and_then(|reply| reply.step_mut(&id)) {
+                    self.thinking.remove(&chat);
+                    patch.apply(step);
+                } else if let Some(step) = kept.step_mut(&id) {
+                    // A reply already over: a command it left in the background ended.
+                    patch.apply(step);
+                } else if patch.kind.is_some() {
+                    self.thinking.remove(&chat);
+                    if let Some(reply) = self.live(chat) {
+                        reply.step(patch.step(&id));
+                    }
                 }
             }
             Event::Ask {
@@ -366,6 +395,16 @@ impl Agents {
                     if let Some(step) = reply.step_mut(&id) {
                         step.set_ask(Some(ask));
                     }
+                }
+            }
+            // The end of a turn the agent took up on its own; a prompt's ends with its reply.
+            Event::Idle { chat } => {
+                if let Some(kept) = self.chats.get_mut(chat)
+                    && kept.reply_mut().is_some_and(|reply| reply.is_unasked())
+                {
+                    self.thinking.remove(&chat);
+                    kept.end(End::Done, now());
+                    self.save(chat, cx);
                 }
             }
             Event::Ended { chat, end } => {
@@ -388,6 +427,9 @@ impl Agents {
                     self.thinking.remove(&chat);
                     self.options.remove(&chat);
                     self.pending.remove(&chat);
+                    if let Some(kept) = self.chats.get_mut(chat) {
+                        kept.forget_background();
+                    }
                     if self.chats.get(chat).is_some_and(Chat::is_working) {
                         if let Some(kept) = self.chats.get_mut(chat) {
                             kept.end(End::Failed("the agent stopped".to_owned()), now());
@@ -403,6 +445,13 @@ impl Agents {
 
     fn reply(&mut self, chat: u64) -> Option<&mut Reply> {
         self.chats.get_mut(chat).and_then(Chat::reply_mut)
+    }
+
+    // The reply coming in; with none, the agent took something up on its own and a new one starts.
+    fn live(&mut self, chat: u64) -> Option<&mut Reply> {
+        let kept = self.chats.get_mut(chat)?;
+        kept.resume(now());
+        kept.reply_mut()
     }
 
     fn save(&mut self, id: u64, cx: &mut Context<Self>) {

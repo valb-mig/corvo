@@ -33,6 +33,7 @@ pub struct Message {
 }
 
 // What an agent answered to one message: its words and the steps it took, in the order they came.
+// One it took up on its own answers no message: work it left in the background came back to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reply {
     agent: String,
@@ -41,6 +42,7 @@ pub struct Reply {
     end: Option<End>,
     // How long it took, once it ended.
     secs: u64,
+    unasked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +78,8 @@ pub struct Step {
     output: String,
     // The agent asks the dev before going on.
     ask: Option<Ask>,
+    // A command that goes on in the background once the step is done, until it ends.
+    background: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +322,57 @@ impl Chat {
         })
     }
 
+    // The agent goes on with no message from the dev, as when what it left in the background ends.
+    pub fn resume(&mut self, now: u64) {
+        if self.is_working() {
+            return;
+        }
+        let mut reply = Reply::new(self.agent.clone(), now);
+        reply.unasked = true;
+        self.entries.push(Entry::Reply(reply));
+        self.updated = now;
+    }
+
+    pub fn step(&self, id: &str) -> Option<&Step> {
+        self.entries.iter().rev().find_map(|entry| match entry {
+            Entry::Reply(reply) => reply.steps().find(|step| step.id == id),
+            _ => None,
+        })
+    }
+
+    // A step of any reply, the latest first: news of a command can come once its reply is over.
+    pub fn step_mut(&mut self, id: &str) -> Option<&mut Step> {
+        self.entries.iter_mut().rev().find_map(|entry| match entry {
+            Entry::Reply(reply) => reply.step_mut(id),
+            _ => None,
+        })
+    }
+
+    // The commands the agent left running in the background that have not ended yet.
+    pub fn background(&self) -> impl Iterator<Item = &Step> {
+        self.entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Reply(reply) => Some(reply),
+                _ => None,
+            })
+            .flat_map(Reply::steps)
+            .filter(|step| step.in_background())
+    }
+
+    // The agent went away: nothing will tell when what it left in the background ends.
+    pub fn forget_background(&mut self) {
+        for entry in &mut self.entries {
+            if let Entry::Reply(reply) = entry {
+                for part in &mut reply.parts {
+                    if let Part::Step(step) = part {
+                        step.background = false;
+                    }
+                }
+            }
+        }
+    }
+
     // The reply still coming in, if any.
     pub fn reply_mut(&mut self) -> Option<&mut Reply> {
         match self.entries.last_mut() {
@@ -335,8 +390,16 @@ impl Chat {
             .is_some_and(|reply| reply.end.is_none() && reply.asking().is_some())
     }
 
-    // The reply is over: what it asked is no longer waited on.
+    // The reply is over: what it asked is no longer waited on. One the agent took up on its own and
+    // left with nothing to show goes.
     pub fn end(&mut self, end: End, now: u64) {
+        if self
+            .reply_mut()
+            .is_some_and(|reply| reply.unasked && reply.runs().is_empty())
+        {
+            self.entries.pop();
+            return;
+        }
         if let Some(reply) = self.reply_mut() {
             reply.secs = now.saturating_sub(reply.started);
             reply.end = Some(end);
@@ -351,6 +414,7 @@ impl Chat {
 
     // A chat left working when the app closed has nothing coming in anymore.
     pub fn settle(&mut self) {
+        self.forget_background();
         if let Some(reply) = self.reply_mut() {
             reply.end = Some(End::Stopped);
             for part in &mut reply.parts {
@@ -444,6 +508,7 @@ impl Reply {
             started,
             end: None,
             secs: 0,
+            unasked: false,
         }
     }
 
@@ -453,6 +518,7 @@ impl Reply {
         started: u64,
         end: Option<End>,
         secs: u64,
+        unasked: bool,
     ) -> Self {
         Self {
             agent,
@@ -460,6 +526,7 @@ impl Reply {
             started,
             end,
             secs,
+            unasked,
         }
     }
 
@@ -481,6 +548,24 @@ impl Reply {
 
     pub fn secs(&self) -> u64 {
         self.secs
+    }
+
+    // The agent took it up on its own: it answers no message.
+    pub fn is_unasked(&self) -> bool {
+        self.unasked
+    }
+
+    // Its words without the steps between them, each text apart from the next: what copying the
+    // reply takes.
+    pub fn text(&self) -> String {
+        self.parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) if !text.trim().is_empty() => Some(text.trim()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     // Words come in pieces: one after another make one text.
@@ -593,6 +678,7 @@ impl Step {
             diffs: Vec::new(),
             output: String::new(),
             ask: None,
+            background: false,
         }
     }
 
@@ -628,6 +714,11 @@ impl Step {
         self.ask.as_ref()
     }
 
+    // Done, while what it started still runs in the background.
+    pub fn in_background(&self) -> bool {
+        self.background && self.status == Status::Done
+    }
+
     pub fn set_kind(&mut self, kind: StepKind) {
         self.kind = kind;
     }
@@ -654,6 +745,10 @@ impl Step {
 
     pub fn set_ask(&mut self, ask: Option<Ask>) {
         self.ask = ask;
+    }
+
+    pub fn set_background(&mut self, background: bool) {
+        self.background = background;
     }
 
     // Lines added and taken out across its diffs.

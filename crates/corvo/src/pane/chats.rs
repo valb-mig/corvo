@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use corvo_domain::{Chat, End, Entry, Message, Run, Status, Step, StepKind, ago, tally};
 use corvo_ui::agent::{AgentLogo, Sign, diff_lines, step_glyph};
@@ -9,6 +10,7 @@ use corvo_ui::field;
 use corvo_ui::file_icon::FolderIcon;
 use corvo_ui::spinner::Spinner;
 use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::base::{SelectableText, TextSelection};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -35,6 +37,10 @@ const OUTPUT: usize = 60;
 const IMAGE: f32 = 120.;
 // The lines a long message of the dev shows until it is unfolded.
 const FOLDED: usize = 8;
+// The group a message makes, so its copy button shows while the pointer is over it.
+const ENTRY: &str = "entry";
+// How long a copy button tells it copied.
+const COPIED: Duration = Duration::from_millis(1500);
 
 // The chats of the workspace in a window over the home: the picked chat's conversation, the
 // agent bar over its foot, and the list of chats in a panel floating on its right, opened and
@@ -53,6 +59,8 @@ pub struct ChatWindow {
     groups: HashMap<(u64, usize, usize), bool>,
     // The long messages of the dev shown whole, by chat and place in it.
     unfolded: HashSet<(u64, usize)>,
+    // The message just copied, by chat and place in it: its button tells so for a moment.
+    copied: Option<(u64, usize)>,
     scroll: ScrollHandle,
     shown: Option<u64>,
     // The list of chats is open.
@@ -86,6 +94,7 @@ impl ChatWindow {
             open: HashSet::new(),
             groups: HashMap::new(),
             unfolded: HashSet::new(),
+            copied: None,
             scroll: ScrollHandle::new(),
             shown: None,
             panel: false,
@@ -97,6 +106,101 @@ impl ChatWindow {
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.scroll.scroll_to_bottom();
         cx.notify();
+    }
+
+    // What a message says goes to the clipboard, its button telling so for a moment.
+    fn copy(&mut self, chat: u64, ix: usize, cx: &mut Context<Self>) {
+        let Some(text) = said(&self.agents, chat, ix, cx) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let key = (chat, ix);
+        self.copied = Some(key);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            this.update(cx, |this, cx| {
+                if this.copied == Some(key) {
+                    this.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // The button that copies a message, there while the pointer is over the message.
+    fn copy_button(
+        &self,
+        chat: u64,
+        ix: usize,
+        view: &WeakEntity<Self>,
+    ) -> impl IntoElement + use<> {
+        let copied = self.copied == Some((chat, ix));
+        let view = view.clone();
+        div()
+            .flex_shrink_0()
+            .when(!copied, |button| {
+                button
+                    .invisible()
+                    .group_hover(ENTRY, |button| button.visible())
+            })
+            .child(
+                Button::new(ElementId::Name(format!("copy-{chat}-{ix}").into()))
+                    .ghost()
+                    .xsmall()
+                    .icon(if copied { Glyph::Check } else { Glyph::Copy })
+                    .tooltip(if copied { "Copied" } else { "Copy" })
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.copy(chat, ix, cx)).ok();
+                    }),
+            )
+    }
+
+    // A right click over a message copies the words selected in it, or the whole of it.
+    fn copy_menu(
+        &self,
+        chat: u64,
+        ix: usize,
+        whole: &'static str,
+        view: &WeakEntity<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let view = view.clone();
+        move |menu, window, cx| {
+            let view = view.clone();
+            selection(menu, window, cx).item(PopupMenuItem::new(whole).icon(Glyph::Copy).on_click(
+                move |_, _, cx| {
+                    view.update(cx, |this, cx| this.copy(chat, ix, cx)).ok();
+                },
+            ))
+        }
+    }
+
+    // A right click over a step copies what it ran, touched or printed, read as it is then.
+    fn step_menu(
+        &self,
+        chat: u64,
+        step: &str,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let agents = self.agents.clone();
+        let step = step.to_owned();
+        move |menu, window, cx| {
+            let mut menu = selection(menu, window, cx);
+            let found = agents
+                .read(cx)
+                .chats()
+                .get(chat)
+                .and_then(|chat| chat.step(&step))
+                .map(copies)
+                .unwrap_or_default();
+            for (label, text) in found {
+                menu = menu.item(PopupMenuItem::new(label).icon(Glyph::Copy).on_click(
+                    move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())),
+                ));
+            }
+            menu
+        }
     }
 
     pub fn has_panel(&self) -> bool {
@@ -604,17 +708,29 @@ impl ChatWindow {
         let long = is_long(&message.text);
         let folded = long && !self.unfolded.contains(&key);
         let text = (!message.text.is_empty()).then(|| {
-            div()
-                .max_w(relative(0.78))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(12.))
-                .bg(secondary)
-                .border_1()
-                .border_color(border)
-                .text_sm()
-                .when(folded, |text| text.overflow_hidden().line_clamp(FOLDED))
-                .child(message.text.clone())
+            h_flex()
+                .w_full()
+                .justify_end()
+                .items_end()
+                .gap_1()
+                .child(self.copy_button(chat, ix, view))
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w(relative(0.78))
+                        .px(px(14.))
+                        .py(px(10.))
+                        .rounded(px(12.))
+                        .bg(secondary)
+                        .border_1()
+                        .border_color(border)
+                        .text_sm()
+                        .when(folded, |text| text.overflow_hidden().line_clamp(FOLDED))
+                        .child(SelectableText::new(
+                            ElementId::Name(format!("said-{chat}-{ix}").into()),
+                            message.text.clone(),
+                        )),
+                )
         });
         let fold = long.then(|| {
             let view = view.clone();
@@ -632,12 +748,19 @@ impl ChatWindow {
                     .ok();
                 })
         });
-        v_flex()
+        let entry = v_flex()
+            .id(ElementId::Name(format!("you-{chat}-{ix}").into()))
+            .group(ENTRY)
             .items_end()
             .gap_2()
             .children(images)
             .children(text)
-            .children(fold)
+            .children(fold);
+        if message.text.is_empty() {
+            return entry.into_any_element();
+        }
+        entry
+            .context_menu(self.copy_menu(chat, ix, "Copy message", view))
             .into_any_element()
     }
 
@@ -670,6 +793,7 @@ impl ChatWindow {
                     let live = working && ix + 1 == count;
                     let runs = reply.runs();
                     let last = runs.len().saturating_sub(1);
+                    let said = runs.iter().any(|run| matches!(run, Run::Text(..)));
                     let parts = runs.iter().enumerate().map(|(n, run)| match run {
                         Run::Text(at, text) => prose(
                             ElementId::Name(format!("text-{}-{ix}-{at}", chat.id()).into()),
@@ -697,6 +821,9 @@ impl ChatWindow {
                                     .text_color(theme.muted_foreground)
                                     .child(Icon::new(glyph).size(px(12.)).text_color(tint))
                                     .child(format!("{} · {}", reply.summary(), clock(reply.secs())))
+                                    .when(said, |foot| {
+                                        foot.child(self.copy_button(chat.id(), ix, view))
+                                    })
                                     .into_any_element(),
                             )
                         }
@@ -718,7 +845,15 @@ impl ChatWindow {
                         }
                         None => None,
                     };
-                    h_flex()
+                    let unasked = reply.is_unasked().then(|| {
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("Went on by itself")
+                    });
+                    let entry = h_flex()
+                        .id(ElementId::Name(format!("reply-{}-{ix}", chat.id()).into()))
+                        .group(ENTRY)
                         .items_start()
                         .gap_3()
                         .child(AgentLogo::new(reply.agent().to_owned()))
@@ -727,12 +862,38 @@ impl ChatWindow {
                                 .flex_1()
                                 .min_w_0()
                                 .gap_2()
+                                .children(unasked)
                                 .children(parts)
                                 .children(foot),
-                        )
+                        );
+                    if !said {
+                        return entry.into_any_element();
+                    }
+                    entry
+                        .context_menu(self.copy_menu(chat.id(), ix, "Copy reply", view))
                         .into_any_element()
                 }
             });
+        // Once the agent is done, what it left in the background still runs: it comes back to the
+        // chat when that ends.
+        let background = chat.background().count();
+        let waiting = (!working && background > 0).then(|| {
+            h_flex()
+                .gap_3()
+                // Under the words of the replies, past the width of the agent's logo.
+                .child(div().w(px(20.)).flex_shrink_0())
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(Spinner::new())
+                        .child(match background {
+                            1 => "1 command still running in the background".to_owned(),
+                            n => format!("{n} commands still running in the background"),
+                        }),
+                )
+        });
         v_flex()
             .w_full()
             .max_w(px(780.))
@@ -742,6 +903,7 @@ impl ChatWindow {
             .pb(px(168.))
             .gap_5()
             .children(entries)
+            .children(waiting)
     }
 
     // Steps taken one after another, under a line that tells what they did. The group is open
@@ -760,10 +922,10 @@ impl ChatWindow {
     ) -> AnyElement {
         let theme = cx.theme();
         let key = (chat.id(), entry, at);
-        let busy = live
-            && steps
-                .iter()
-                .any(|step| matches!(step.status(), Status::Pending | Status::Running));
+        let busy = steps.iter().any(|step| {
+            step.in_background()
+                || live && matches!(step.status(), Status::Pending | Status::Running)
+        });
         let asking = steps.iter().any(|step| step.ask().is_some());
         let open = self
             .groups
@@ -879,7 +1041,9 @@ impl ChatWindow {
             .map(str::to_owned);
         let foldable =
             !step.diffs().is_empty() || !step.output().trim().is_empty() || command.is_some();
-        let running = live && matches!(step.status(), Status::Pending | Status::Running);
+        let background = step.in_background();
+        let running =
+            background || live && matches!(step.status(), Status::Pending | Status::Running);
         let ask = step.ask().cloned();
         let failed = step.status() == Status::Failed;
         let voice = if ask.is_some() { theme.warning } else { muted };
@@ -990,6 +1154,13 @@ impl ChatWindow {
                 div()
                     .text_color(theme.danger)
                     .child("failed")
+                    .into_any_element(),
+            )
+        } else if background {
+            Some(
+                div()
+                    .flex_shrink_0()
+                    .child("in the background")
                     .into_any_element(),
             )
         } else {
@@ -1161,7 +1332,12 @@ impl ChatWindow {
                                     .min_w_0()
                                     .py(px(3.))
                                     .text_color(bright)
-                                    .child(command),
+                                    .child(SelectableText::new(
+                                        ElementId::Name(
+                                            format!("command-{}-{}", chat.id(), step.id()).into(),
+                                        ),
+                                        command,
+                                    )),
                             )
                             .child(
                                 Button::new(ElementId::Name(
@@ -1177,7 +1353,14 @@ impl ChatWindow {
                             ),
                     )
                     .when(!output.is_empty(), |term| {
-                        term.child(div().px_3().pb_2().text_color(muted).child(cut(output)))
+                        term.child(div().px_3().pb_2().text_color(muted).child(
+                            SelectableText::new(
+                                ElementId::Name(
+                                    format!("output-{}-{}", chat.id(), step.id()).into(),
+                                ),
+                                cut(output),
+                            ),
+                        ))
                     })
                     .into_any_element()
             } else {
@@ -1193,10 +1376,21 @@ impl ChatWindow {
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(11.5))
                     .text_color(muted)
-                    .child(cut(step.output()))
+                    .child(SelectableText::new(
+                        ElementId::Name(format!("output-{}-{}", chat.id(), step.id()).into()),
+                        cut(step.output()),
+                    ))
                     .into_any_element()
             }
         });
+
+        // A right click copies what the step ran, touched or printed.
+        let row: AnyElement = if copyable(step) {
+            row.context_menu(self.step_menu(chat.id(), step.id()))
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        };
 
         // The rail: from the glyph up to the step before, and down past what this one shows to
         // the step after.
@@ -1262,6 +1456,10 @@ fn status(chat: &Chat, cx: &App) -> AnyElement {
                 .child(div().truncate().child(doing))
                 .into_any_element()
         }
+        Some(_) if chat.background().next().is_some() => line
+            .child(Spinner::new())
+            .child(div().truncate().child("Running in the background"))
+            .into_any_element(),
         Some(End::Done) => line
             .child(
                 div()
@@ -1326,6 +1524,61 @@ const RAIL_X: f32 = 7.;
 struct Rail {
     above: bool,
     below: bool,
+}
+
+// What a message of the chat says, to copy: the dev's words, or the agent's without its steps.
+fn said(agents: &Entity<Agents>, chat: u64, ix: usize, cx: &App) -> Option<String> {
+    match agents.read(cx).chats().get(chat)?.entries().get(ix)? {
+        Entry::You(message) => Some(message.text.clone()),
+        Entry::Reply(reply) => Some(reply.text()),
+        Entry::Switch(_) => None,
+    }
+}
+
+// The words selected in the window, offered first when there are some.
+fn selection(menu: PopupMenu, window: &mut Window, cx: &mut App) -> PopupMenu {
+    let selected = TextSelection::selected_text(window, cx).trim().to_owned();
+    if selected.is_empty() {
+        return menu;
+    }
+    menu.item(
+        PopupMenuItem::new("Copy")
+            .icon(Glyph::Copy)
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(selected.clone()));
+            }),
+    )
+    .separator()
+}
+
+// What copying what a step worked on is called, by its kind.
+fn target_label(kind: StepKind) -> Option<&'static str> {
+    match kind {
+        StepKind::Run => Some("Copy command"),
+        StepKind::Read | StepKind::Edit | StepKind::Delete | StepKind::Move => Some("Copy path"),
+        StepKind::Search => Some("Copy pattern"),
+        StepKind::Fetch => Some("Copy URL"),
+        StepKind::Think | StepKind::Other => None,
+    }
+}
+
+// Whether a step has something to copy, told without copying it.
+fn copyable(step: &Step) -> bool {
+    target_label(step.kind()).is_some() && step.target().is_some()
+        || !unfence(step.output()).trim().is_empty()
+}
+
+// What can be copied from a step: what it worked on, named by its kind, and what it printed.
+fn copies(step: &Step) -> Vec<(&'static str, String)> {
+    let mut copies = Vec::new();
+    if let (Some(label), Some(target)) = (target_label(step.kind()), step.target()) {
+        copies.push((label, target.to_owned()));
+    }
+    let output = unfence(step.output()).trim();
+    if !output.is_empty() {
+        copies.push(("Copy output", output.to_owned()));
+    }
+    copies
 }
 
 // The words of the agent: what the chat is read for, a size over its steps and brighter than

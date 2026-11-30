@@ -7,6 +7,7 @@ pub mod editor;
 pub mod field;
 pub mod file_icon;
 pub mod find;
+pub mod framework_icon;
 pub mod git;
 pub mod graph;
 pub mod keys;

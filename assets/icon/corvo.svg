@@ -1,0 +1,284 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Corvo</title>
+  <defs>
+    <rect id="tile" width="1024" height="1024" rx="232"/>
+    <clipPath id="tile-clip"><rect width="1024" height="1024" rx="232"/></clipPath>
+    <radialGradient id="bg" cx="0" cy="0" r="1060" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5e5e66"/>
+      <stop offset="0.128" stop-color="#48484f"/>
+      <stop offset="0.171" stop-color="#3f3f45"/>
+      <stop offset="0.213" stop-color="#37373c"/>
+      <stop offset="0.255" stop-color="#323236"/>
+      <stop offset="0.3" stop-color="#2d2d31"/>
+      <stop offset="0.342" stop-color="#29292d"/>
+      <stop offset="0.425" stop-color="#242427"/>
+      <stop offset="0.49" stop-color="#212124"/>
+      <stop offset="0.608" stop-color="#19191b"/>
+      <stop offset="0.728" stop-color="#151517"/>
+      <stop offset="0.85" stop-color="#131315"/>
+      <stop offset="1" stop-color="#121214"/>
+    </radialGradient>
+    <linearGradient id="bg-top" x1="0" y1="0" x2="0" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bg-left" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.035"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="tile-rim" cx="360" cy="-120" r="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0.4"/>
+      <stop offset="0.75" stop-color="#fff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.07"/>
+    </radialGradient>
+    <radialGradient id="edge-glint" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1024 532) scale(22 30)">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="edge-sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1024 640) scale(20 140)">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="blur-xs" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <filter id="blur-n" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="blur-s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur-l" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="blur-m" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+
+    <path id="crow" d="M93 481C98 467 110 396 372 335C457 262 645 234 690 234C763 241 805 269 840 306C906 381 964 460 1020 531L1060 582L1060 1060L121 1060C201 944 305 821 438 700C473 673 495 646 496 600C496 558 460 518 424 504C390 481 261 481 93 481Z"/>
+    <clipPath id="crow-clip"><path d="M93 481C98 467 110 396 372 335C457 262 645 234 690 234C763 241 805 269 840 306C906 381 964 460 1020 531L1060 582L1060 1060L121 1060C201 944 305 821 438 700C473 673 495 646 496 600C496 558 460 518 424 504C390 481 261 481 93 481Z"/></clipPath>
+    <path id="body-shape" d="M270 875C371 784 452 732 530 699C638 646 720 630 780 634C870 640 975 720 1040 778L1060 800L1060 1060L100 1060Z"/>
+    <clipPath id="above-shoulder"><path d="M262 885C371 784 452 732 530 699C638 646 720 630 780 634L800 634L800 400L100 400L100 885Z"/></clipPath>
+    <clipPath id="body-clip"><path d="M270 875C371 784 452 732 530 699C638 646 720 630 780 634C870 640 975 720 1040 778L1060 800L1060 1060L100 1060Z"/></clipPath>
+
+    <linearGradient id="mandible" x1="250" y1="374" x2="276" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6a6b70"/>
+      <stop offset="0.19" stop-color="#505055"/>
+      <stop offset="0.32" stop-color="#3f4044"/>
+      <stop offset="0.45" stop-color="#323236"/>
+      <stop offset="0.58" stop-color="#29292c"/>
+      <stop offset="0.71" stop-color="#252528"/>
+      <stop offset="0.84" stop-color="#212124"/>
+      <stop offset="1" stop-color="#1e1e21"/>
+    </linearGradient>
+    <linearGradient id="nape" x1="731" y1="500" x2="954.5" y2="388" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#010101"/>
+      <stop offset="0.112" stop-color="#060606"/>
+      <stop offset="0.228" stop-color="#0a0a0b"/>
+      <stop offset="0.34" stop-color="#0e0e0f"/>
+      <stop offset="0.46" stop-color="#111113"/>
+      <stop offset="0.532" stop-color="#151517"/>
+      <stop offset="0.604" stop-color="#1a1a1c"/>
+      <stop offset="0.712" stop-color="#212124"/>
+      <stop offset="0.796" stop-color="#2f2f33"/>
+      <stop offset="0.856" stop-color="#3c3c41"/>
+      <stop offset="1" stop-color="#46464b"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="690" x2="0" y2="1012" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#000"/>
+      <stop offset="0.4" stop-color="#020202"/>
+      <stop offset="0.59" stop-color="#050505"/>
+      <stop offset="0.78" stop-color="#0a0a0b"/>
+      <stop offset="0.885" stop-color="#0f0f10"/>
+      <stop offset="0.96" stop-color="#151517"/>
+      <stop offset="1" stop-color="#18181a"/>
+    </linearGradient>
+    <radialGradient id="flank" cx="1060" cy="800" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.07"/>
+      <stop offset="0.3" stop-color="#fff" stop-opacity="0.05"/>
+      <stop offset="0.55" stop-color="#fff" stop-opacity="0.024"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="throat" cx="370" cy="650" r="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0.58" stop-color="#6a6b70"/>
+      <stop offset="0.63" stop-color="#58595e"/>
+      <stop offset="0.7" stop-color="#47484c"/>
+      <stop offset="0.76" stop-color="#323236"/>
+      <stop offset="0.82" stop-color="#252528"/>
+      <stop offset="0.88" stop-color="#1d1d20"/>
+      <stop offset="0.95" stop-color="#171719"/>
+      <stop offset="1" stop-color="#121214"/>
+    </radialGradient>
+    <linearGradient id="breast" x1="530" y1="700" x2="270" y2="875" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5e5f64"/>
+      <stop offset="0.25" stop-color="#727378"/>
+      <stop offset="1" stop-color="#76777c"/>
+    </linearGradient>
+    <linearGradient id="junction" x1="0" y1="628" x2="0" y2="686" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67686d" stop-opacity="0"/>
+      <stop offset="1" stop-color="#67686d"/>
+    </linearGradient>
+    <radialGradient id="breast-foot" cx="110" cy="1070" r="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9a9aa2" stop-opacity="0.55"/>
+      <stop offset="0.2" stop-color="#9a9aa2" stop-opacity="0.38"/>
+      <stop offset="0.4" stop-color="#9a9aa2" stop-opacity="0.2"/>
+      <stop offset="0.65" stop-color="#9a9aa2" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#9a9aa2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="breast-haze" x1="0" y1="700" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9a9aa2" stop-opacity="0.12"/>
+      <stop offset="0.33" stop-color="#9a9aa2" stop-opacity="0.24"/>
+      <stop offset="0.66" stop-color="#9a9aa2" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#9a9aa2" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="breast-sheen" x1="0" y1="860" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b4b5bc" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#b4b5bc" stop-opacity="0.35"/>
+      <stop offset="0.7" stop-color="#c8c9d0" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#e0e0e6" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <linearGradient id="crest" x1="380" y1="0" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.031" stop-color="#d3d3d8"/>
+      <stop offset="0.124" stop-color="#dddde1"/>
+      <stop offset="0.217" stop-color="#c7c7cc"/>
+      <stop offset="0.342" stop-color="#c4c4c9"/>
+      <stop offset="0.373" stop-color="#afafb4"/>
+      <stop offset="0.404" stop-color="#919196"/>
+      <stop offset="0.435" stop-color="#828287"/>
+      <stop offset="0.497" stop-color="#828287"/>
+      <stop offset="0.528" stop-color="#8f8f94"/>
+      <stop offset="0.59" stop-color="#8c8c91"/>
+      <stop offset="0.652" stop-color="#7c7c81"/>
+      <stop offset="0.714" stop-color="#67676c"/>
+      <stop offset="0.776" stop-color="#5a5a5f"/>
+      <stop offset="0.839" stop-color="#545459"/>
+      <stop offset="0.9" stop-color="#4d4d52"/>
+      <stop offset="1" stop-color="#5a5a5f"/>
+    </linearGradient>
+    <linearGradient id="crest-rim" x1="380" y1="0" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.031" stop-color="#f9f9fb"/>
+      <stop offset="0.124" stop-color="#fbfbfc"/>
+      <stop offset="0.217" stop-color="#e5e5e9"/>
+      <stop offset="0.342" stop-color="#e0e0e4"/>
+      <stop offset="0.435" stop-color="#ebebee"/>
+      <stop offset="0.466" stop-color="#d3d3d7"/>
+      <stop offset="0.497" stop-color="#b3b3b7"/>
+      <stop offset="0.59" stop-color="#b8b8bc"/>
+      <stop offset="0.652" stop-color="#bfbfc3"/>
+      <stop offset="0.714" stop-color="#a0a0a4"/>
+      <stop offset="0.776" stop-color="#7e7e82"/>
+      <stop offset="0.839" stop-color="#707074"/>
+      <stop offset="0.9" stop-color="#919195"/>
+      <stop offset="1" stop-color="#e1e1e5"/>
+    </linearGradient>
+    <linearGradient id="crest-under" x1="380" y1="0" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.031" stop-color="#f0f0f3"/>
+      <stop offset="0.124" stop-color="#dedee2"/>
+      <stop offset="0.217" stop-color="#d9d9dd"/>
+      <stop offset="0.342" stop-color="#cfcfd3"/>
+      <stop offset="0.404" stop-color="#b5b5b9"/>
+      <stop offset="0.466" stop-color="#d3d3d7"/>
+      <stop offset="0.497" stop-color="#e8e8eb"/>
+      <stop offset="0.528" stop-color="#e1e1e5"/>
+      <stop offset="0.59" stop-color="#b9b9bd"/>
+      <stop offset="0.652" stop-color="#97979b"/>
+      <stop offset="0.714" stop-color="#757579"/>
+      <stop offset="0.776" stop-color="#626266"/>
+      <stop offset="0.839" stop-color="#565659"/>
+      <stop offset="0.9" stop-color="#3f3f43"/>
+      <stop offset="1" stop-color="#36373b"/>
+    </linearGradient>
+    <linearGradient id="beak-rim" x1="93" y1="0" x2="372" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f4f7"/>
+      <stop offset="0.5" stop-color="#ececef"/>
+      <stop offset="0.7" stop-color="#c2c3c8"/>
+      <stop offset="1" stop-color="#75767b"/>
+    </linearGradient>
+    <linearGradient id="front-rim" x1="0" y1="472" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0.016" stop-color="#3c3d41"/>
+      <stop offset="0.06" stop-color="#505156"/>
+      <stop offset="0.096" stop-color="#48494d"/>
+      <stop offset="0.15" stop-color="#67686d"/>
+      <stop offset="0.188" stop-color="#8a8b90"/>
+      <stop offset="0.25" stop-color="#cfd0d4"/>
+      <stop offset="0.3" stop-color="#e0e1e5"/>
+      <stop offset="0.34" stop-color="#9b9ca1"/>
+      <stop offset="0.395" stop-color="#939499"/>
+      <stop offset="0.594" stop-color="#a4a5aa"/>
+      <stop offset="0.81" stop-color="#999a9f"/>
+      <stop offset="0.884" stop-color="#a3a4a9"/>
+      <stop offset="0.92" stop-color="#c8c9cd"/>
+      <stop offset="0.957" stop-color="#f0f0f3"/>
+      <stop offset="1" stop-color="#f4f4f7"/>
+    </linearGradient>
+    <linearGradient id="shoulder" x1="270" y1="0" x2="790" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8c8d93"/>
+      <stop offset="0.35" stop-color="#c0c1c6"/>
+      <stop offset="0.5" stop-color="#c8c9ce"/>
+      <stop offset="0.63" stop-color="#6e6f74" stop-opacity="0.75"/>
+      <stop offset="0.67" stop-color="#4a4a4e" stop-opacity="0.6"/>
+      <stop offset="0.81" stop-color="#2a2a2e" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#2a2a2e" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="shoulder-glow" x1="270" y1="0" x2="620" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9a9aa2" stop-opacity="0.5"/>
+      <stop offset="0.7" stop-color="#9a9aa2" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#9a9aa2" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="334" x2="0" y2="374" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f5f8"/>
+      <stop offset="1" stop-color="#e4e5ea"/>
+    </linearGradient>
+  </defs>
+
+  <use xlink:href="#tile" fill="url(#bg)"/>
+  <use xlink:href="#tile" fill="url(#bg-top)"/>
+  <use xlink:href="#tile" fill="url(#bg-left)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <use xlink:href="#crow" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="8"/>
+    <use xlink:href="#crow" fill="#000"/>
+
+    <g clip-path="url(#crow-clip)">
+      <!-- nape -->
+      <path fill="url(#nape)" d="M699 290C758 332 763 390 771 480C785 561 815 604 861 645L1060 900L1060 250Z"/>
+      <!-- soft light spilling from the throat into the neck -->
+      <path fill="#2a2a2e" filter="url(#blur-n)" d="M440 505C494 519 579 583 555 645C545 670 532 690 515 706L470 690C495 646 496 558 440 505Z"/>
+      <!-- throat -->
+      <path fill="url(#throat)" d="M440 505C494 519 579 583 555 645C545 670 532 690 515 706L430 706L400 500Z"/>
+
+      <!-- body, below the shoulder line -->
+      <use xlink:href="#body-shape" fill="url(#body)"/>
+      <path fill="url(#flank)" d="M780 634C870 640 975 720 1040 778L1060 800L1060 1060L700 1060Z"/>
+      <path fill="url(#breast-foot)" d="M270 875C371 784 452 732 530 699L620 1060L100 1060Z"/>
+      <g clip-path="url(#body-clip)">
+        <path fill="none" stroke="url(#shoulder-glow)" stroke-width="16" filter="url(#blur-m)" d="M262 885C371 784 452 732 530 699C580 675 610 664 640 654"/>
+      </g>
+      <g clip-path="url(#body-clip)">
+        <path fill="none" stroke="url(#breast-haze)" stroke-width="40" filter="url(#blur-l)" d="M530 699C452 732 371 784 270 875C201 944 160 1000 121 1060"/>
+      </g>
+      <path fill="none" stroke="url(#breast-sheen)" stroke-width="22" filter="url(#blur-s)" d="M300 830C201 944 160 1000 121 1060"/>
+
+      <!-- where the throat flows into the breast -->
+      <path fill="url(#junction)" d="M400 622L559 622C558 630 557 638 555 645C545 670 532 690 515 706L420 712Z"/>
+      <!-- breast, between the edge and the shoulder line -->
+      <path fill="url(#breast)" d="M270 875C371 784 452 732 530 699L430 690L200 880Z"/>
+      <!-- upper mandible -->
+      <path fill="url(#mandible)" d="M93 481C98 467 110 396 372 335C362 350 360 375 380 392C405 410 440 419 480 422L360 422C280 426 160 445 93 481Z"/>
+      <!-- crest -->
+      <path fill="url(#crest)" d="M372 335C457 262 645 234 690 234C763 241 805 269 840 306C906 381 964 460 1020 531L1060 582L1060 598C1000 518 955 453 840 356C791 324 713 273 618 264C589 258 461 289 384 327Z"/>
+      <path fill="none" stroke="url(#crest-under)" stroke-width="4" d="M384 327C461 289 589 258 618 264C713 273 791 324 840 356C955 453 1000 518 1060 598"/>
+      <!-- rims -->
+      <path fill="none" stroke="url(#crest-rim)" stroke-width="6" d="M372 335C457 262 645 234 690 234C763 241 805 269 840 306C906 381 964 460 1020 531L1060 582"/>
+      <path fill="none" stroke="url(#beak-rim)" stroke-width="8" d="M93 481C98 467 110 396 372 335"/>
+      <path fill="none" stroke="url(#front-rim)" stroke-width="9" d="M93 481C261 481 390 481 424 504C460 518 496 558 496 600C495 646 473 673 438 700C305 821 201 944 121 1060"/>
+      <g clip-path="url(#above-shoulder)">
+        <path fill="none" stroke="url(#shoulder)" stroke-width="10" stroke-linecap="round" stroke-opacity="0.55" filter="url(#blur-xs)" d="M270 875C371 784 452 732 530 699C638 646 720 630 780 634"/>
+      </g>
+      <path fill="none" stroke="url(#shoulder)" stroke-width="4.5" stroke-linecap="round" d="M270 875C371 784 452 732 530 699C638 646 720 630 780 634"/>
+    </g>
+
+    <!-- eye -->
+    <path fill="url(#eye)" d="M457 362C499 340 529 340 553 335C501 359 524 388 457 362Z"/>
+
+    <!-- glass edge catching the crest -->
+    <rect x="960" y="440" width="64" height="460" fill="url(#edge-glint)"/>
+    <rect x="960" y="440" width="64" height="460" fill="url(#edge-sheen)"/>
+  </g>
+
+  <use xlink:href="#tile" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="7" clip-path="url(#tile-clip)"/>
+  <use xlink:href="#tile" fill="none" stroke="url(#tile-rim)" stroke-width="8" clip-path="url(#tile-clip)"/>
+</svg>

@@ -15,6 +15,9 @@ pub enum Command {
     ShowTerminal,
     // Opens the palette of the window in front, or closes it.
     OpenPalette,
+    // Sets the code a pixel bigger or smaller: in the editor, the diffs and the terminal.
+    GrowCode,
+    ShrinkCode,
     // Puts the code away, back to the home.
     Dismiss,
     // Opens the panel on the right of the window in front, or closes it: the file tree of the

@@ -25,3 +25,5 @@ gpui-kit = { workspace = true, features = [
 ] }
 anyhow.workspace = true
 lsp-types.workspace = true
+tree-sitter.workspace = true
+tree-sitter-just.workspace = true

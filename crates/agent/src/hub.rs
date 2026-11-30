@@ -55,6 +55,11 @@ pub enum Event {
         chat: u64,
         end: End,
     },
+    // The agent is done with what it was at, told with what it cost: also at the end of a turn
+    // it took up on its own, which no reply to a prompt closes.
+    Idle {
+        chat: u64,
+    },
     Missing {
         agent: String,
         hint: String,
@@ -411,6 +416,9 @@ impl Shared {
                 "clientCapabilities": {
                     "fs": { "readTextFile": false, "writeTextFile": false },
                     "terminal": false,
+                    // A command's output and exit come apart from its step: the exit of one
+                    // left in the background tells when it ends.
+                    "_meta": { "terminal_output": true },
                 },
                 "clientInfo": { "name": "corvo", "version": env!("CARGO_PKG_VERSION") },
             }),
@@ -689,7 +697,7 @@ impl Shared {
             SessionUpdate::ToolCallUpdate(update) => Event::Step {
                 chat,
                 id: update.tool_call_id.0.to_string(),
-                patch: map::update(&update.fields),
+                patch: map::update(&update.fields, update.meta.as_ref()),
             },
             SessionUpdate::CurrentModeUpdate(mode) => Event::Mode {
                 chat,
@@ -699,6 +707,7 @@ impl Shared {
                 chat,
                 options: map::options(&update.config_options, None),
             },
+            SessionUpdate::UsageUpdate(usage) if usage.cost.is_some() => Event::Idle { chat },
             _ => return,
         };
         self.emit(event);
@@ -735,7 +744,7 @@ impl Shared {
         self.emit(Event::Ask {
             chat,
             id: request.tool_call.tool_call_id.0.to_string(),
-            patch: map::update(&request.tool_call.fields),
+            patch: map::update(&request.tool_call.fields, request.tool_call.meta.as_ref()),
             ask: Ask {
                 id: ask,
                 options: map::answers(&request.options),

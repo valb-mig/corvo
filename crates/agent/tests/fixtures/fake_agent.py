@@ -6,6 +6,8 @@ import sys
 state = {"model": "opus", "effort": "high"}
 images = "--images" in sys.argv
 sessions = 0
+# Whether the client shows a command's terminal: the output and exit of a command come apart then.
+terminals = False
 
 
 def send(msg):
@@ -102,6 +104,27 @@ def prompt(id, params):
             "rawInput": {"command": "cargo test"},
             "content": [{"type": "content", "content": {"type": "text", "text": "test result: ok"}}],
         })
+    if "background" in text and terminals:
+        terminal = {"terminal_id": "t3"}
+        update(session, {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "t3",
+            "title": "cargo build",
+            "kind": "execute",
+            "status": "pending",
+            "rawInput": {"command": "cargo build", "run_in_background": True},
+            "_meta": {"terminal_info": terminal},
+        })
+        output = dict(terminal, data="Command running in background with ID: b1")
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "_meta": {"terminal_output": output}})
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "status": "completed", "content": [{"type": "terminal", "terminalId": "t3"}]})
+        send({"id": id, "result": {"stopReason": "end_turn"}})
+        # The command ends after the turn, and the agent goes on by itself.
+        exit = dict(terminal, exit_code=None, signal=None)
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "_meta": {"terminal_exit": exit}})
+        update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "build done"}})
+        update(session, {"sessionUpdate": "usage_update", "used": 1000, "size": 200000, "cost": {"amount": 0.01, "currency": "USD"}})
+        return
     send({"id": id, "result": {"stopReason": "end_turn"}})
 
 
@@ -113,6 +136,7 @@ while True:
     id = msg.get("id")
     params = msg.get("params") or {}
     if method == "initialize":
+        terminals = ((params.get("clientCapabilities") or {}).get("_meta") or {}).get("terminal_output") is True
         send({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": images}}}})
     elif method == "session/new":
         sessions += 1

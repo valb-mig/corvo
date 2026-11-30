@@ -13,11 +13,13 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Replace, RopeExt as _, Search};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div,
+    IntoElement, ParentElement as _, Render, ScrollHandle, Styled as _, Subscription, Task, Window,
+    div,
 };
 use lsp_types::{Diagnostic, Position};
 
 use crate::assist::Assist;
+use crate::home::tilde;
 use crate::pane::overview::Overview;
 use crate::repos::Repos;
 
@@ -84,6 +86,10 @@ pub struct Code {
     finding: bool,
     // How wide the drawer open over the right of the code is; the find bar keeps clear of it.
     beside_panel: Option<f32>,
+    // Where the tabs scroll to, and the tab last brought in sight there: a tab made active, by a
+    // click or a file opened from elsewhere, scrolls into sight once.
+    tab_scroll: ScrollHandle,
+    revealed: Option<usize>,
     _repos: Subscription,
 }
 
@@ -114,6 +120,8 @@ impl Code {
             find: None,
             finding: false,
             beside_panel: None,
+            tab_scroll: ScrollHandle::new(),
+            revealed: None,
             _repos: watch,
         }
     }
@@ -751,6 +759,27 @@ impl Code {
         cx.notify();
     }
 
+    // The files open in the languages given, handed to their language server: one installed
+    // since they were opened takes them.
+    pub fn reattach(&mut self, langs: &[Lang], cx: &mut Context<Self>) {
+        let tabs = self.bench.read(cx).tabs();
+        let docs: Vec<(PathBuf, Lang, String)> = self
+            .texts
+            .iter()
+            .filter_map(|(path, text)| {
+                let lang = tabs.get(path).map_or(Lang::Plain, Doc::lang);
+                langs
+                    .contains(&lang)
+                    .then(|| (path.clone(), lang, text.to_string()))
+            })
+            .collect();
+        self.hub.update(cx, |hub, _| {
+            for (path, lang, text) in &docs {
+                hub.attach(path, *lang, text);
+            }
+        });
+    }
+
     // Takes a file's editor away, with all that was kept of it, and tells the language server
     // it closed.
     fn drop_view(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<View> {
@@ -857,16 +886,25 @@ impl Render for Code {
         let items = tabs
             .docs()
             .iter()
-            .map(|doc| {
+            .zip(tabs.apart())
+            .map(|(doc, apart)| {
                 tab::Item::new(
                     doc.path().to_string_lossy().into_owned(),
                     doc.name().to_owned(),
                     doc.is_dirty(),
                 )
                 .change(repos.change_of(doc.path()))
+                .detail(apart)
+                .tip(tilde(doc.path()))
             })
             .collect();
         let active = tabs.active_ix();
+        if active != self.revealed {
+            self.revealed = active;
+            if let Some(ix) = active {
+                self.tab_scroll.scroll_to_item(ix);
+            }
+        }
         let body = self.body(cx);
         let crumbs = self.crumbs(cx);
         let find = self.find_view(cx);
@@ -883,6 +921,7 @@ impl Render for Code {
             .child(
                 tab::Bar::new("tabs", items)
                     .active(active)
+                    .scroll(&self.tab_scroll)
                     .on_pick(move |ix, window, cx| {
                         pick.update(cx, |this, cx| this.pick(ix, window, cx)).ok();
                     })

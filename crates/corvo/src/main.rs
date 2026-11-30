@@ -6,11 +6,12 @@ mod home;
 mod palette;
 mod pane;
 mod repos;
+mod settings;
 mod shell;
 
 use corvo_domain::Workspaces;
 use corvo_domain::keymap::Keymap;
-use corvo_fs::JsonStore;
+use corvo_fs::{JsonSettings, JsonStore};
 use gpui_kit::{
     AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px,
     size,
@@ -21,12 +22,13 @@ use frame::Frame;
 fn main() -> anyhow::Result<()> {
     display()?;
     let spaces = Workspaces::load(Box::new(JsonStore::config()?))?;
+    let settings = JsonSettings::config()?;
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            corvo_ui::theme::apply(cx);
+            settings::init(Box::new(settings), cx);
             corvo_ui::editor::init();
             corvo_ui::keys::bind(&Keymap::default(), cx);
             pane::terminals::init(cx);

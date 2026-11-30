@@ -153,3 +153,17 @@ fn count_tells_how_many_chats_a_workspace_keeps() {
     assert_eq!(store.count(SPACE).unwrap(), 2);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_reply_the_agent_took_up_on_its_own_is_kept_as_such() {
+    let store = JsonChats::new(scratch("unasked"));
+    let mut chat = chat();
+    chat.resume(160);
+    chat.reply_mut().unwrap().say("O build terminou.");
+    chat.end(End::Done, 170);
+    store.save(SPACE, &chat).unwrap();
+
+    let back = store.load(SPACE).unwrap().remove(0);
+    assert!(back.last_reply().unwrap().is_unasked());
+    assert_eq!(back, chat);
+}
