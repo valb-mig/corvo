@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::home::{self, Facts, Home};
-use crate::shell::Shell;
+use crate::shell::{self, Shell};
 
 enum Stage {
     Home(Entity<Home>),
@@ -54,12 +54,25 @@ impl Frame {
         }
     }
 
+    fn on_shell(
+        &mut self,
+        _: &Entity<Shell>,
+        event: &shell::Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            shell::Event::Switch(id) => self.switch(*id, window, cx),
+            shell::Event::Workspaces => self.back(window, cx),
+        }
+    }
+
     fn enter(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         let spaces = self.spaces.clone();
         let bench = Workbench::new(Box::new(LocalFs), Box::new(TreeSitter));
         let shell = cx.new(|cx| Shell::new(spaces, id, bench, window, cx));
+        self._subs = vec![cx.subscribe_in(&shell, window, Self::on_shell)];
         self.stage = Stage::Shell { id, shell };
-        self._subs.clear();
         cx.notify();
     }
 
@@ -230,12 +243,12 @@ impl Frame {
         let Stage::Shell { shell, .. } = &self.stage else {
             return SharedString::from("corvo").into_any_element();
         };
-        let (glyph, name) = shell.read(cx).in_front(cx);
+        let front = shell.read(cx).in_front(cx);
         let muted = cx.theme().muted_foreground;
         h_flex()
             .gap_1p5()
-            .child(Icon::new(glyph).size(px(14.)).text_color(muted))
-            .child(name)
+            .child(Icon::new(front.glyph()).size(px(14.)).text_color(muted))
+            .child(front.name())
             .into_any_element()
     }
 

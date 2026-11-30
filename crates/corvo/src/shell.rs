@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use corvo_domain::keymap::{Command as Run, Keymap};
 use corvo_domain::server::Registry;
 use corvo_domain::{
     Anatomy, Chats, Script, Share, Status, Uuid, Workbench, Workspaces, agents, anatomy, languages,
@@ -16,8 +17,8 @@ use corvo_ui::drawer::{self, Drawer};
 use corvo_ui::framework_icon::{self, FrameworkIcon};
 use corvo_ui::keys::{
     Dismiss, FindInFiles, GitBranches, GitChanges, GitConflicts, GitHistory, GitNextRepo,
-    GitPreviousRepo, GitStash, GitWorktrees, OpenPalette, Save, ShowChat, ShowCode, ShowGit,
-    ShowTerminal, TogglePanel,
+    GitPreviousRepo, GitStash, GitWorktrees, OpenCommands, OpenPalette, Save, ShowChat, ShowCode,
+    ShowGit, ShowTerminal, TogglePanel,
 };
 use corvo_ui::language_icon::LanguageIcon;
 use corvo_ui::statusbar::{Action, Popup, StatusBar};
@@ -31,9 +32,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity,
-    FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window, div,
-    px,
+    EventEmitter, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription,
+    WeakEntity, Window, div, px,
 };
 use lsp_types::Position;
 
@@ -121,6 +122,8 @@ pub struct Shell {
     // each project for the code's palette, walked the first time it is asked.
     palette: Entity<CommandState>,
     paletting: bool,
+    // The palette open is corvo's own, ctrl-shift-p's, over whatever is in front.
+    commanding: bool,
     before: Option<FocusHandle>,
     index: HashMap<PathBuf, Rc<Vec<Listed>>>,
     search: Search,
@@ -324,6 +327,7 @@ impl Shell {
             scripting: false,
             palette,
             paletting: false,
+            commanding: false,
             before: None,
             index: HashMap::new(),
             search: Search::default(),
@@ -389,7 +393,7 @@ impl Shell {
     }
 
     // A project picked from the title bar: in front, and in sight on the home.
-    fn pick_from_bar(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_from_bar(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.home
             .update(cx, |home, cx| home.look_at(&project, window, cx));
         self.pick(project, window, cx);
@@ -397,18 +401,46 @@ impl Shell {
 
     // The project in front, beside the workspace's name in the title bar; a click lists the
     // projects linked, a pick brings one in front, and more folders are linked from there.
-    // The window in front, for the bar on top: its icon and its name.
-    pub fn in_front(&self, cx: &App) -> (Glyph, &'static str) {
+    // The window in front, the home when none is over it.
+    pub fn in_front(&self, cx: &App) -> Front {
         if self.code.read(cx).is_shown() {
-            (Glyph::Code, "Code")
+            Front::Code
         } else if self.chatting {
-            (Glyph::MessageSquare, "Chat")
+            Front::Chat
         } else if self.gitting {
-            (Glyph::GitBranch, "Git")
+            Front::Git
         } else if self.terming {
-            (Glyph::Terminal, "Terminal")
+            Front::Terminal
         } else {
-            (Glyph::House, "Home")
+            Front::Home
+        }
+    }
+
+    // Brings a window in front, or the home with every window put away; one already in front
+    // stays.
+    pub(crate) fn bring(&mut self, front: Front, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_front(cx) == front {
+            return;
+        }
+        match front {
+            Front::Home => {
+                if self.code.read(cx).is_shown() {
+                    self.dismiss(window, cx);
+                }
+                if self.chatting {
+                    self.close_chat(window, cx);
+                }
+                if self.gitting {
+                    self.close_git(window, cx);
+                }
+                if self.terming {
+                    self.close_terminal(window, cx);
+                }
+            }
+            Front::Code => self.show_code(window, cx),
+            Front::Chat => self.toggle_chat(window, cx),
+            Front::Git => self.toggle_git(window, cx),
+            Front::Terminal => self.show_terminal(window, cx),
         }
     }
 
@@ -750,15 +782,72 @@ impl Shell {
     }
 
     fn on_open_palette(&mut self, _: &OpenPalette, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_palette(window, cx);
+        self.toggle_palette(false, window, cx);
     }
 
-    fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.paletting {
+    fn on_open_commands(&mut self, _: &OpenCommands, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_palette(true, window, cx);
+    }
+
+    // Opens the palette of the window in front, or corvo's own with `commands`; the one open
+    // closes, and the other one open takes its place, with nothing typed.
+    fn toggle_palette(&mut self, commands: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.paletting {
+            self.open_palette(commands, window, cx);
+        } else if self.commanding == commands {
             self.close_palette(window, cx);
         } else {
-            self.open_palette(window, cx);
+            self.commanding = commands;
+            self.palette
+                .update(cx, |palette, cx| palette.set_query("", window, cx));
+            self.walk_for_palette(cx);
+            cx.notify();
         }
+    }
+
+    // The files the palette in front finds, walked off the main thread; corvo's own finds none.
+    fn walk_for_palette(&mut self, cx: &mut Context<Self>) {
+        if self.commanding {
+            return;
+        }
+        if self.over_home(cx) {
+            self.walk(cx);
+        } else {
+            self.walk_home(cx);
+        }
+    }
+
+    // The placeholder of the palette under a window's bar: the window's own, unless corvo's is
+    // open.
+    fn asking(&self, own: &'static str) -> &'static str {
+        if self.paletting && self.commanding {
+            COMMANDS
+        } else {
+            own
+        }
+    }
+
+    // What corvo's own palette offers, found by what is typed in it.
+    fn commands(&self, cx: &Context<Self>) -> Vec<Offer> {
+        let query = self.palette.read(cx).query(cx).to_string();
+        let workspaces: Vec<(Uuid, String, usize)> = self
+            .spaces
+            .read(cx)
+            .items()
+            .iter()
+            .map(|space| (space.id(), space.name().to_owned(), space.projects().len()))
+            .collect();
+        let projects = self.linked(cx);
+        let keymap = Keymap::default();
+        let of = palette::Corvo {
+            workspaces: &workspaces,
+            current: self.id,
+            projects: &projects,
+            project: self.bench.read(cx).project(),
+            front: self.in_front(cx),
+            keymap: &keymap,
+        };
+        palette::corvo(&cx.entity().downgrade(), of, &query)
     }
 
     // Whether a window is over the home.
@@ -768,18 +857,15 @@ impl Shell {
 
     // Opens the palette of the window in front, with nothing typed; with only the home, the
     // home's, which finds the files of every project.
-    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_palette(&mut self, commands: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.before = window.focused(cx);
         self.paletting = true;
+        self.commanding = commands;
         self.palette
             .update(cx, |palette, cx| palette.set_query("", window, cx));
         let palette = self.palette.clone();
         palette.update(cx, |palette, cx| palette.focus(window, cx));
-        if self.over_home(cx) {
-            self.walk(cx);
-        } else {
-            self.walk_home(cx);
-        }
+        self.walk_for_palette(cx);
         cx.notify();
     }
 
@@ -789,6 +875,7 @@ impl Shell {
             return;
         }
         self.paletting = false;
+        self.commanding = false;
         match self.before.take() {
             Some(before) => before.focus(window, cx),
             None => self.rest(window, cx),
@@ -1194,7 +1281,7 @@ impl Shell {
     }
 
     // Asks for folders, any number of them, and links them to the workspace.
-    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1428,6 +1515,9 @@ impl Shell {
             self.panel_button(cx),
         );
         let offers = self.paletting.then(|| {
+            if self.commanding {
+                return self.commands(cx);
+            }
             let query = self.palette.read(cx).query(cx).to_string();
             let files = self
                 .bench
@@ -1438,7 +1528,7 @@ impl Shell {
                 .unwrap_or_default();
             palette::code(&self.code, &self.bench, &files, &self.search, &query, cx)
         });
-        let ask = ("Open a file", offers);
+        let ask = (self.asking("Open a file"), offers);
         self.window("code", bar, body.into_any_element(), ask, Self::dismiss, cx)
     }
 
@@ -1454,10 +1544,13 @@ impl Shell {
             );
         let body = self.chats.clone().into_any_element();
         let offers = self.paletting.then(|| {
+            if self.commanding {
+                return self.commands(cx);
+            }
             let query = self.palette.read(cx).query(cx).to_string();
             palette::chats(&self.chats, &self.agents, &query, cx)
         });
-        let ask = ("Search chats or start one", offers);
+        let ask = (self.asking("Search chats or start one"), offers);
         self.window("chats", bar, body, ask, Self::close_chat, cx)
     }
 
@@ -1481,10 +1574,13 @@ impl Shell {
         }
         let body = self.git.clone().into_any_element();
         let offers = self.paletting.then(|| {
+            if self.commanding {
+                return self.commands(cx);
+            }
             let query = self.palette.read(cx).query(cx).to_string();
             self.git.read(cx).offers(&query, cx)
         });
-        let ask = (tab.ask(), offers);
+        let ask = (self.asking(tab.ask()), offers);
         self.window("git", bar, body, ask, Self::close_git, cx)
     }
 
@@ -1499,16 +1595,28 @@ impl Shell {
             );
         let body = self.terminals.clone().into_any_element();
         let offers = self.paletting.then(|| {
+            if self.commanding {
+                return self.commands(cx);
+            }
             let query = self.palette.read(cx).query(cx).to_string();
             palette::terminals(&self.terminals, self.scripts.read(cx).all(), &query, cx)
         });
-        let ask = ("Find a terminal or run a script", offers);
+        let ask = (self.asking("Find a terminal or run a script"), offers);
         self.window("terminal", bar, body, ask, Self::close_terminal, cx)
     }
 
     // The home's palette, over the graph: the files of every project, Enter showing the one
     // picked on the graph and Ctrl+Enter opening it in the code.
     fn home_palette(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        if self.commanding {
+            let offers = self.commands(cx);
+            return div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(self.palette(COMMANDS, offers, None, cx));
+        }
         let query = self.palette.read(cx).query(cx).to_string();
         let files = self
             .home_files
@@ -1546,7 +1654,7 @@ impl Shell {
         let opener = cx.entity().downgrade();
         let field = PaletteField::new(placeholder).on_click(move |window, cx| {
             opener
-                .update(cx, |shell, cx| shell.toggle_palette(window, cx))
+                .update(cx, |shell, cx| shell.toggle_palette(false, window, cx))
                 .ok();
         });
         let scrim = div()
@@ -1946,6 +2054,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::on_show_chat))
             .on_action(cx.listener(Self::on_show_terminal))
             .on_action(cx.listener(Self::on_open_palette))
+            .on_action(cx.listener(Self::on_open_commands))
             .on_action(cx.listener(Self::on_toggle_panel))
             .on_action(cx.listener(Self::on_dismiss))
             .size_full()
@@ -2007,7 +2116,7 @@ fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Pr
 }
 
 // A project by its folder's name.
-fn name_of(project: &Path) -> String {
+pub(crate) fn name_of(project: &Path) -> String {
     project
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -2033,4 +2142,68 @@ fn item(offer: &Offer) -> CommandItem {
                     .child(detail)
             }))
     })
+}
+
+// What corvo's own palette asks for.
+const COMMANDS: &str = "Switch workspace or project, open a window, run a command";
+
+// What the shell asks of the window around it.
+pub enum Event {
+    // Leave this workspace for another one.
+    Switch(Uuid),
+    // Leave it for the list of workspaces.
+    Workspaces,
+}
+
+impl EventEmitter<Event> for Shell {}
+
+// A window that comes over the home, or the home itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Front {
+    Home,
+    Code,
+    Chat,
+    Git,
+    Terminal,
+}
+
+impl Front {
+    pub const ALL: [Front; 5] = [
+        Front::Home,
+        Front::Code,
+        Front::Chat,
+        Front::Git,
+        Front::Terminal,
+    ];
+
+    pub fn glyph(self) -> Glyph {
+        match self {
+            Front::Home => Glyph::House,
+            Front::Code => Glyph::Code,
+            Front::Chat => Glyph::MessageSquare,
+            Front::Git => Glyph::GitBranch,
+            Front::Terminal => Glyph::Terminal,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Front::Home => "Home",
+            Front::Code => "Code",
+            Front::Chat => "Chat",
+            Front::Git => "Git",
+            Front::Terminal => "Terminal",
+        }
+    }
+
+    // The command that brings it in front, for its keys.
+    pub fn command(self) -> Option<Run> {
+        match self {
+            Front::Home => None,
+            Front::Code => Some(Run::ShowCode),
+            Front::Chat => Some(Run::ShowChat),
+            Front::Git => Some(Run::ShowGit),
+            Front::Terminal => Some(Run::ShowTerminal),
+        }
+    }
 }

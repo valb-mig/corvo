@@ -1,4 +1,4 @@
-use corvo_domain::keymap::{Binding, Command, Keymap, Scope};
+use corvo_domain::keymap::{self, Binding, Command, Keymap, Scope};
 
 #[test]
 fn save_is_global_by_default() {
@@ -157,4 +157,26 @@ fn ctrl_shift_plus_and_minus_resize_the_code_from_anywhere() {
     assert_eq!(global("ctrl-_"), Some(Command::ShrinkCode));
     assert_eq!(global("ctrl-shift-add"), Some(Command::GrowCode));
     assert_eq!(global("ctrl-shift-subtract"), Some(Command::ShrinkCode));
+}
+
+#[test]
+fn ctrl_shift_p_opens_corvos_own_palette_from_anywhere() {
+    let keymap = Keymap::default();
+
+    assert_eq!(keymap.chord_of(Command::OpenCommands), Some("ctrl-shift-p"));
+}
+
+#[test]
+fn a_command_with_no_keys_has_no_chord() {
+    let keymap = Keymap::new(Vec::new());
+
+    assert_eq!(keymap.chord_of(Command::ShowGit), None);
+}
+
+#[test]
+fn keys_read_as_the_dev_reads_them() {
+    assert_eq!(keymap::shown("ctrl-shift-e"), "Ctrl+Shift+E");
+    assert_eq!(keymap::shown("alt-up"), "Alt+Up");
+    assert_eq!(keymap::shown("f12"), "F12");
+    assert_eq!(keymap::shown("ctrl-k ctrl-s"), "Ctrl+K Ctrl+S");
 }

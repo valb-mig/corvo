@@ -20,6 +20,14 @@ impl Keymap {
         &self.bindings
     }
 
+    // The keys that run a command, as written in the keymap: the first binding of it.
+    pub fn chord_of(&self, command: Command) -> Option<&str> {
+        self.bindings
+            .iter()
+            .find(|b| b.command() == command)
+            .map(Binding::chord)
+    }
+
     pub fn bind(&mut self, binding: Binding) {
         self.bindings
             .retain(|b| !(b.chord() == binding.chord() && b.scope() == binding.scope()));
@@ -41,6 +49,7 @@ impl Default for Keymap {
             Binding::new("ctrl-shift-j", Command::ShowTerminal, Scope::Global),
             Binding::new("ctrl-shift-f", Command::FindInFiles, Scope::Global),
             Binding::new("ctrl-k", Command::OpenPalette, Scope::Global),
+            Binding::new("ctrl-shift-p", Command::OpenCommands, Scope::Global),
             // Shift takes = to + and - to _, and a keystroke keeps shift only for letters: these
             // are ctrl-shift-plus and ctrl-shift-minus, of the row of digits and of the keypad.
             Binding::new("ctrl-+", Command::GrowCode, Scope::Global),
@@ -67,4 +76,31 @@ impl Default for Keymap {
             Binding::new("delete", Command::RemovePicked, Scope::Tree),
         ])
     }
+}
+
+// Keys as the dev reads them: `ctrl-shift-e` is Ctrl+Shift+E, `alt-up` is Alt+Up, and a chord of
+// two strokes keeps the space between them.
+pub fn shown(chord: &str) -> String {
+    chord
+        .split(' ')
+        .map(|stroke| {
+            stroke
+                .split('-')
+                .map(|key| match key {
+                    "ctrl" => "Ctrl".to_owned(),
+                    "shift" => "Shift".to_owned(),
+                    "alt" => "Alt".to_owned(),
+                    "cmd" | "super" | "win" => "Super".to_owned(),
+                    key => {
+                        let mut chars = key.chars();
+                        chars.next().map_or_else(String::new, |first| {
+                            first.to_uppercase().chain(chars).collect()
+                        })
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("+")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
