@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::{Chat, Draft};
 use crate::port::ChatStore;
+use crate::{Chat, Draft};
 
 // The chats of a workspace, and the one picked, which the agent bar writes to. A chat is kept
 // once it has a message; one left empty goes with the app.

@@ -393,7 +393,12 @@ impl Shell {
     }
 
     // A project picked from the title bar: in front, and in sight on the home.
-    pub(crate) fn pick_from_bar(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_from_bar(
+        &mut self,
+        project: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.home
             .update(cx, |home, cx| home.look_at(&project, window, cx));
         self.pick(project, window, cx);
@@ -1241,6 +1246,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match note {
+            // The agent bar takes it back into its field.
+            agents::Note::Unqueued { .. } => {}
             agents::Note::Missing { agent, hint } => {
                 let label = if hint.contains(' ') && !hint.starts_with("Node") {
                     "Copy command"

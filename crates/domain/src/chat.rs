@@ -17,6 +17,8 @@ pub struct Chat {
     session: Option<String>,
     // What the dev is writing in it and has not sent.
     draft: Draft,
+    // What the dev sent while the agent was at work, waiting for its reply to end; not kept.
+    queued: Vec<Message>,
 }
 
 // What the dev was writing in a chat and has not sent: going to another chat and back finds it,
@@ -199,6 +201,7 @@ impl Chat {
             entries: Vec::new(),
             session: None,
             draft: Draft::default(),
+            queued: Vec::new(),
         }
     }
 
@@ -226,6 +229,7 @@ impl Chat {
             entries,
             session,
             draft: Draft::default(),
+            queued: Vec::new(),
         }
     }
 
@@ -239,6 +243,44 @@ impl Chat {
 
     pub fn set_draft(&mut self, draft: Draft) {
         self.draft = draft;
+    }
+
+    // A message sent while the agent works, to go once its reply ends.
+    pub fn queue(&mut self, message: Message) {
+        self.queued.push(message);
+    }
+
+    pub fn queued(&self) -> &[Message] {
+        &self.queued
+    }
+
+    // Every message waiting, as one: their words one after another, a blank line between, and
+    // their images together.
+    pub fn take_queued(&mut self) -> Option<Message> {
+        if self.queued.is_empty() {
+            return None;
+        }
+        let queued = std::mem::take(&mut self.queued);
+        let text = queued
+            .iter()
+            .map(|message| message.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let images = queued
+            .into_iter()
+            .flat_map(|message| message.images)
+            .collect();
+        Some(Message::new(text, images))
+    }
+
+    // The last message waiting, taken back to be written again.
+    pub fn unqueue_last(&mut self) -> Option<Message> {
+        self.queued.pop()
+    }
+
+    pub fn remove_queued(&mut self, ix: usize) -> Option<Message> {
+        (ix < self.queued.len()).then(|| self.queued.remove(ix))
     }
 
     pub fn title(&self) -> &str {

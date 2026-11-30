@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use corvo_domain::{Chat, Choice, Draft, End, Message, Pick};
 use corvo_ui::agent::AgentLogo;
+use corvo_ui::keys::{EditQueued, QUEUE};
 use corvo_ui::spinner::Spinner;
 use corvo_ui::{field, notice};
 use gpui_kit::assets::IconName as Glyph;
@@ -18,7 +19,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use crate::agents::{Agents, now};
+use crate::agents::{Agents, Note, now};
 use crate::attach::{self, Attached};
 
 // The folder a new chat works in: the project in focus.
@@ -76,6 +77,7 @@ impl Dock {
                 this.follow(window, cx);
                 cx.notify();
             }),
+            cx.subscribe_in(&agents, window, Self::on_agents),
         ];
         // The time of a reply at work goes on by the second.
         let tick = cx.spawn(async move |this, cx| {
@@ -156,6 +158,137 @@ impl Dock {
         }
     }
 
+    // What was queued comes back to be written again, before what the field holds; into the
+    // draft of its chat when another one is shown.
+    fn on_agents(
+        &mut self,
+        _: &Entity<Agents>,
+        note: &Note,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Note::Unqueued { chat, message } = note else {
+            return;
+        };
+        let joined = |first: &str, then: &str| {
+            [first.trim(), then.trim()]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        if self.shown == Some(*chat) {
+            let text = joined(&message.text, &self.field.read(cx).value());
+            let mut images: Vec<Attached> = message
+                .images
+                .iter()
+                .filter_map(|path| attach::kept(path).ok())
+                .collect();
+            images.append(&mut self.images);
+            self.images = images;
+            self.field
+                .update(cx, |field, cx| field.set_value(text, window, cx));
+            self.keep_draft(cx);
+        } else {
+            let mut draft = self
+                .agents
+                .read(cx)
+                .draft(*chat)
+                .cloned()
+                .unwrap_or_default();
+            draft.text = joined(&message.text, &draft.text);
+            let mut images = message.images.clone();
+            images.append(&mut draft.images);
+            draft.images = images;
+            self.agents
+                .update(cx, |agents, cx| agents.set_draft(*chat, draft, cx));
+        }
+        cx.notify();
+    }
+
+    // Up, with nothing written: the message queued last comes back into the field.
+    fn edit_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let empty = self.field.read(cx).value().is_empty() && self.images.is_empty();
+        if !empty {
+            return false;
+        }
+        let Some(message) = self.agents.update(cx, |agents, cx| agents.unqueue_last(cx)) else {
+            return false;
+        };
+        self.images = message
+            .images
+            .iter()
+            .filter_map(|path| attach::kept(path).ok())
+            .collect();
+        self.field
+            .update(cx, |field, cx| field.set_value(message.text, window, cx));
+        true
+    }
+
+    // What is queued in the chat picked, inside the bar: each message, to take out, and how
+    // the queue goes.
+    fn queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let queued: Vec<String> = self
+            .agents
+            .read(cx)
+            .active()?
+            .queued()
+            .iter()
+            .map(|message| {
+                let mut said = one_line(&message.text);
+                match message.images.len() {
+                    0 => {}
+                    1 => said.push_str(" · 1 image"),
+                    n => said.push_str(&format!(" · {n} images")),
+                }
+                said
+            })
+            .collect();
+        if queued.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (muted, border) = (theme.muted_foreground, theme.border);
+        let rows = queued.into_iter().enumerate().map(|(ix, said)| {
+            h_flex()
+                .gap_2()
+                .min_w_0()
+                .text_color(muted)
+                .child(lead(
+                    Icon::new(Glyph::Clock).size(px(12.)).text_color(muted),
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(said))
+                .child(
+                    Button::new(("unqueue", ix))
+                        .ghost()
+                        .xsmall()
+                        .icon(Glyph::X)
+                        .tooltip("Take it out of the queue")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.agents
+                                .update(cx, |agents, cx| agents.remove_queued(ix, cx));
+                        })),
+                )
+        });
+        Some(
+            v_flex()
+                .px_3()
+                .pt(px(8.))
+                .pb(px(8.))
+                .gap_1()
+                .text_xs()
+                .border_b_1()
+                .border_color(border)
+                .children(rows)
+                .child(
+                    div()
+                        .text_color(muted)
+                        .child("Queued: goes when the reply ends · ↑ edits · Ctrl+Enter sends now"),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn keep_draft_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._saving = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
@@ -181,22 +314,27 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field::Event::PressEnter { .. } = event else {
+        let field::Event::PressEnter { secondary, .. } = event else {
             if let field::Event::Change = event {
                 self.keep_draft_soon(window, cx);
             }
             return;
         };
+        let now = *secondary;
         let text = self.field.read(cx).value().to_string();
         if text.trim().is_empty() && self.images.is_empty() {
             return;
         }
-        // While the agent works, what was written stays in the field, and the images with it.
+        // While the agent works, Enter queues it and Ctrl+Enter stops the reply to send it now.
         let project = (self.project)(cx);
         let images = self.images.clone();
-        let sent = self
-            .agents
-            .update(cx, |agents, cx| agents.send(&text, &images, &project, cx));
+        let sent = self.agents.update(cx, |agents, cx| {
+            if now {
+                agents.interrupt(&text, &images, &project, cx)
+            } else {
+                agents.send(&text, &images, &project, cx)
+            }
+        });
         if sent {
             self.images.clear();
             self.field
@@ -571,6 +709,14 @@ impl Render for Dock {
             .icon(Glyph::Paperclip)
             .tooltip("Attach images")
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
+        // Up takes back what was queued while nothing is written.
+        let can_edit_queued = self.images.is_empty()
+            && self.field.read(cx).value().is_empty()
+            && self
+                .agents
+                .read(cx)
+                .active()
+                .is_some_and(|chat| !chat.queued().is_empty());
         // The field grows upward with what is written; the buttons stay by its last line.
         let row = h_flex()
             .min_h(px(48.))
@@ -587,11 +733,21 @@ impl Render for Dock {
                     .mb(px(7.))
                     .bg(theme.border),
             )
-            .child(div().flex_1().min_w_0().child(field))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(can_edit_queued, |this| this.key_context(QUEUE))
+                    .on_action(cx.listener(|this, _: &EditQueued, window, cx| {
+                        this.edit_queued(window, cx);
+                    }))
+                    .child(field),
+            )
             .child(clip)
             .children(stop)
             .child(chat);
         let attached = self.attached(cx);
+        let queue = self.queue(cx);
         let theme = cx.theme();
         let ring = theme.ring;
         // It floats over the panes: a click that misses its controls stops at the bar.
@@ -618,6 +774,7 @@ impl Render for Dock {
                     .border_color(theme.border)
                     .child(feed)
             }))
+            .children(queue)
             .children(attached)
             .child(row);
 

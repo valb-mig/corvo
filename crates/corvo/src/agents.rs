@@ -13,6 +13,8 @@ use gpui_kit::{Context, EventEmitter};
 pub enum Note {
     Missing { agent: String, hint: String },
     Notice(String),
+    // What was queued in a chat comes back to be written again: its reply was stopped or failed.
+    Unqueued { chat: u64, message: Message },
 }
 
 // The chats of the workspace and the agents they talk to: what the agent bar writes to and the
@@ -30,6 +32,8 @@ pub struct Agents {
     pending: HashMap<u64, Vec<(String, String)>>,
     opening: HashSet<u64>,
     thinking: HashSet<u64>,
+    // Chats stopped for what is queued in them to go at once, Ctrl+Enter's.
+    flushing: HashSet<u64>,
     // The agent a new chat starts with: the last one picked.
     agent: String,
 }
@@ -59,6 +63,7 @@ impl Agents {
             pending: HashMap::new(),
             opening: HashSet::new(),
             thinking: HashSet::new(),
+            flushing: HashSet::new(),
             agent,
         }
     }
@@ -158,7 +163,9 @@ impl Agents {
     }
 
     // What the dev wrote goes to the picked chat, or to a new one, with the images attached, kept
-    // with the chat first. Whether it went.
+    // with the chat first. While the agent works it is queued, to go once the reply ends, as in
+    // Claude Code's terminal: the agents' protocol takes no word in the middle of a reply.
+    // Whether it went or was queued.
     pub fn send(
         &mut self,
         text: &str,
@@ -179,16 +186,80 @@ impl Agents {
             self.thinking.remove(&id);
             self.save(id, cx);
         }
-        if self.chats.active().is_some_and(Chat::is_working) {
-            cx.emit(Note::Notice(
-                "The agent is still working: stop it or wait for it".to_owned(),
-            ));
-            return false;
-        }
         self.open(project, cx);
         let Some(id) = self.chats.active_id() else {
             return false;
         };
+        let Some(kept) = self.keep_images(id, images, cx) else {
+            return false;
+        };
+        let message = Message::new(text, kept);
+        // Sent or queued, the draft is done with.
+        self.set_draft(id, Draft::default(), cx);
+        if self.chats.get(id).is_some_and(Chat::is_working) {
+            if let Some(chat) = self.chats.get_mut(id) {
+                chat.queue(message);
+            }
+            cx.notify();
+            return true;
+        }
+        self.deliver(id, message, cx);
+        true
+    }
+
+    // Ctrl+Enter: what was written goes at once, with what was queued before it, the reply at
+    // work stopped for it; with no reply at work, it is only sent.
+    pub fn interrupt(
+        &mut self,
+        text: &str,
+        images: &[Attached],
+        project: &Path,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(id) = self.chats.active_id() else {
+            return self.send(text, images, project, cx);
+        };
+        if !self.chats.get(id).is_some_and(Chat::is_working) {
+            return self.send(text, images, project, cx);
+        }
+        let queued = self.send(text, images, project, cx);
+        let waiting = self
+            .chats
+            .get(id)
+            .is_some_and(|chat| !chat.queued().is_empty());
+        if waiting {
+            self.flushing.insert(id);
+            self.stop(cx);
+        }
+        queued || waiting
+    }
+
+    // The message queued last in the picked chat, taken back to be written again.
+    pub fn unqueue_last(&mut self, cx: &mut Context<Self>) -> Option<Message> {
+        let message = self.chats.active_mut()?.unqueue_last();
+        cx.notify();
+        message
+    }
+
+    pub fn remove_queued(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(chat) = self.chats.active_mut() else {
+            return;
+        };
+        let id = chat.id();
+        let gone = chat.remove_queued(ix).map(|message| message.images);
+        for path in gone.unwrap_or_default() {
+            self.chats.remove_image(id, &path).ok();
+        }
+        cx.notify();
+    }
+
+    // The images of a message, kept with its chat; none when one could not be.
+    fn keep_images(
+        &mut self,
+        id: u64,
+        images: &[Attached],
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<PathBuf>> {
         let mut kept = Vec::new();
         for image in images {
             // An image of the draft was kept already.
@@ -200,17 +271,19 @@ impl Agents {
                 Ok(path) => kept.push(path),
                 Err(err) => {
                     cx.emit(Note::Notice(format!("{}: {err}", image.name)));
-                    return false;
+                    return None;
                 }
             }
         }
-        let message = Message::new(text, kept);
-        // Sent, the draft is done with.
-        self.set_draft(id, Draft::default(), cx);
-        let Some(chat) = self.chats.active_mut() else {
-            return false;
+        Some(kept)
+    }
+
+    // A message goes to the agent of a chat, which is asked it.
+    fn deliver(&mut self, id: u64, message: Message, cx: &mut Context<Self>) {
+        let Some(chat) = self.chats.get_mut(id) else {
+            return;
         };
-        chat.ask_with(text, message.images.clone(), now());
+        chat.ask_with(&message.text, message.images.clone(), now());
         let available = self.hub.available(chat.agent());
         let agent = chat.agent().to_owned();
         if !available {
@@ -229,7 +302,20 @@ impl Agents {
         }
         self.save(id, cx);
         cx.notify();
-        true
+    }
+
+    // A reply ended: what was queued goes, once it ended well or was stopped for it; stopped by
+    // the dev or failed, it comes back to be written again.
+    fn after_reply(&mut self, id: u64, went_on: bool, cx: &mut Context<Self>) {
+        let flush = went_on || self.flushing.remove(&id);
+        let Some(message) = self.chats.get_mut(id).and_then(Chat::take_queued) else {
+            return;
+        };
+        if flush {
+            self.deliver(id, message, cx);
+        } else {
+            cx.emit(Note::Unqueued { chat: id, message });
+        }
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -439,11 +525,13 @@ impl Agents {
                 self.opening.remove(&chat);
                 self.thinking.remove(&chat);
                 let working = self.chats.get(chat).is_some_and(Chat::is_working);
+                let went_on = matches!(end, End::Done);
                 if working {
                     if let Some(kept) = self.chats.get_mut(chat) {
                         kept.end(end, now());
                     }
                     self.save(chat, cx);
+                    self.after_reply(chat, went_on, cx);
                 } else if let End::Failed(why) = end {
                     cx.emit(Note::Notice(why));
                 }
@@ -463,6 +551,8 @@ impl Agents {
                             kept.end(End::Failed("the agent stopped".to_owned()), now());
                         }
                         self.save(chat, cx);
+                        self.flushing.remove(&chat);
+                        self.after_reply(chat, false, cx);
                     }
                 }
             }

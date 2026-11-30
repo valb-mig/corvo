@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use corvo_domain::port::ChatStore;
 use corvo_domain::{
-    Answer, Ask, Chat, Chats, Diff, Draft, End, Entry, Message, Pick, Run, Status, Step, StepKind, Uuid,
-    ago, image_mime, tally,
+    Answer, Ask, Chat, Chats, Diff, Draft, End, Entry, Message, Pick, Run, Status, Step, StepKind,
+    Uuid, ago, image_mime, tally,
 };
 
 fn chat() -> Chat {
@@ -500,7 +500,6 @@ fn a_reply_copies_as_its_words_without_its_steps() {
     assert!(chat.step("t3").is_none());
 }
 
-
 #[test]
 fn a_draft_comes_back_with_its_chat() {
     let store = Memory::default();
@@ -549,4 +548,34 @@ fn a_draft_of_blanks_is_empty() {
         }
         .is_empty()
     );
+}
+
+#[test]
+fn messages_queued_go_as_one_in_order() {
+    let mut chat = chat();
+    chat.queue(Message::new("first", vec![PathBuf::from("/a.png")]));
+    chat.queue(Message::new("  ", Vec::new()));
+    chat.queue(Message::new("second", vec![PathBuf::from("/b.png")]));
+
+    let one = chat.take_queued().unwrap();
+
+    assert_eq!(one.text, "first\n\nsecond");
+    assert_eq!(
+        one.images,
+        [PathBuf::from("/a.png"), PathBuf::from("/b.png")]
+    );
+    assert!(chat.queued().is_empty());
+    assert!(chat.take_queued().is_none());
+}
+
+#[test]
+fn the_last_message_queued_comes_back_to_be_written_again() {
+    let mut chat = chat();
+    chat.queue(Message::new("first", Vec::new()));
+    chat.queue(Message::new("second", Vec::new()));
+
+    assert_eq!(chat.unqueue_last().unwrap().text, "second");
+    assert_eq!(chat.remove_queued(5), None);
+    assert_eq!(chat.remove_queued(0).unwrap().text, "first");
+    assert!(chat.queued().is_empty());
 }
