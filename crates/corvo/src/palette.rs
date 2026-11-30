@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use corvo_domain::keymap::{self, Command, Keymap};
-use corvo_domain::{Doc, Script, Uuid, Workbench, ago};
+use corvo_domain::{Doc, Front, Script, Uuid, Workbench, ago};
 use corvo_ui::keys::{FindInFiles, GrowCode, ShrinkCode, TogglePanel};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::{Action, App, Entity, SharedString, WeakEntity, Window};
@@ -14,7 +14,7 @@ use crate::pane::chats::ChatWindow;
 use crate::pane::code::Code;
 use crate::pane::overview::Overview;
 use crate::pane::terminals::Terminals;
-use crate::shell::{self, Front, Shell, name_of};
+use crate::shell::{self, Shell, glyph, name_of};
 
 // How many files of a project the code's palette lists at most, of those that match.
 const SHOWN: usize = 50;
@@ -123,7 +123,7 @@ pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
     for front in Front::ALL {
         let shell = shell.clone();
         offers.push(
-            Offer::new(front.glyph(), front.name(), move |window, cx| {
+            Offer::new(glyph(front), front.name(), move |window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.bring(front, window, cx))
                     .ok();

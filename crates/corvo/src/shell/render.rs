@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use corvo_domain::Share;
+use corvo_domain::{Over, Palette, Share};
 use corvo_ui::drawer::{self, Drawer};
 use corvo_ui::framework_icon::{self, FrameworkIcon};
 use corvo_ui::keys::{
@@ -81,8 +81,8 @@ impl Shell {
             "Files and search (Ctrl+B)",
             self.panel_button(cx),
         );
-        let offers = self.paletting.then(|| {
-            if self.commanding {
+        let offers = self.scene.palette().map(|which| {
+            if which == Palette::Corvo {
                 return self.commands(cx);
             }
             let query = self.palette.read(cx).query(cx).to_string();
@@ -110,8 +110,8 @@ impl Shell {
                 self.panel_button(cx),
             );
         let body = self.chats.clone().into_any_element();
-        let offers = self.paletting.then(|| {
-            if self.commanding {
+        let offers = self.scene.palette().map(|which| {
+            if which == Palette::Corvo {
                 return self.commands(cx);
             }
             let query = self.palette.read(cx).query(cx).to_string();
@@ -140,8 +140,8 @@ impl Shell {
             );
         }
         let body = self.git.clone().into_any_element();
-        let offers = self.paletting.then(|| {
-            if self.commanding {
+        let offers = self.scene.palette().map(|which| {
+            if which == Palette::Corvo {
                 return self.commands(cx);
             }
             let query = self.palette.read(cx).query(cx).to_string();
@@ -161,8 +161,8 @@ impl Shell {
                 self.panel_button(cx),
             );
         let body = self.terminals.clone().into_any_element();
-        let offers = self.paletting.then(|| {
-            if self.commanding {
+        let offers = self.scene.palette().map(|which| {
+            if which == Palette::Corvo {
                 return self.commands(cx);
             }
             let query = self.palette.read(cx).query(cx).to_string();
@@ -193,7 +193,9 @@ impl Shell {
         let opener = cx.entity().downgrade();
         let field = PaletteField::new(placeholder).on_click(move |window, cx| {
             opener
-                .update(cx, |shell, cx| shell.toggle_palette(false, window, cx))
+                .update(cx, |shell, cx| {
+                    shell.toggle_palette(Palette::Window, window, cx)
+                })
                 .ok();
         });
         let scrim = div()
@@ -378,16 +380,16 @@ impl Render for Shell {
         let shown = self.code.read(cx).is_shown();
         let overlay = if shown {
             Some(self.overlay(cx).into_any_element())
-        } else if self.chatting {
-            Some(self.chat_overlay(cx).into_any_element())
-        } else if self.gitting {
-            Some(self.git_overlay(cx).into_any_element())
-        } else if self.terming {
-            Some(self.terminal_overlay(cx).into_any_element())
-        } else if self.paletting {
-            Some(self.home_palette(cx).into_any_element())
         } else {
-            None
+            match self.scene.over() {
+                Some(Over::Chat) => Some(self.chat_overlay(cx).into_any_element()),
+                Some(Over::Git) => Some(self.git_overlay(cx).into_any_element()),
+                Some(Over::Terminal) => Some(self.terminal_overlay(cx).into_any_element()),
+                None if self.scene.palette().is_some() => {
+                    Some(self.home_palette(cx).into_any_element())
+                }
+                None => None,
+            }
         };
 
         let count = self.bench.read(cx).atlas().hidden_count();
@@ -403,7 +405,7 @@ impl Render for Shell {
         let shell = cx.entity().downgrade();
         let coder = cx.entity().downgrade();
         let termer = cx.entity().downgrade();
-        let terminal_tip = if self.terming {
+        let terminal_tip = if self.scene.is(Over::Terminal) {
             "Put the terminal away (Ctrl+Shift+J)"
         } else {
             "Terminal (Ctrl+Shift+J)"

@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use corvo_domain::Uuid;
 use corvo_domain::keymap::Keymap;
+use corvo_domain::{Palette, Toggled, Uuid};
 use corvo_ui::keys::{OpenCommands, OpenPalette};
 use corvo_ui::motion;
 use gpui_kit::component::command::{Command, CommandItem};
@@ -31,7 +31,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.toggle_palette(false, window, cx);
+        self.toggle_palette(Palette::Window, window, cx);
     }
 
     pub(super) fn on_open_commands(
@@ -40,33 +40,32 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.toggle_palette(true, window, cx);
+        self.toggle_palette(Palette::Corvo, window, cx);
     }
 
-    // Opens the palette of the window in front, or corvo's own with `commands`; the one open
-    // closes, and the other one open takes its place, with nothing typed.
+    // Opens the palette of the window in front, or corvo's own; the one open closes, and the
+    // other one open takes its place, with nothing typed.
     pub(super) fn toggle_palette(
         &mut self,
-        commands: bool,
+        which: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.paletting {
-            self.open_palette(commands, window, cx);
-        } else if self.commanding == commands {
-            self.close_palette(window, cx);
-        } else {
-            self.commanding = commands;
-            self.palette
-                .update(cx, |palette, cx| palette.set_query("", window, cx));
-            self.walk_for_palette(cx);
-            cx.notify();
+        match self.scene.toggle_palette(which) {
+            Toggled::Opened => self.open_palette(window, cx),
+            Toggled::Closed => self.palette_closed(window, cx),
+            Toggled::Switched => {
+                self.palette
+                    .update(cx, |palette, cx| palette.set_query("", window, cx));
+                self.walk_for_palette(cx);
+                cx.notify();
+            }
         }
     }
 
     // The files the palette in front finds, walked off the main thread; corvo's own finds none.
     pub(super) fn walk_for_palette(&mut self, cx: &mut Context<Self>) {
-        if self.commanding {
+        if self.scene.palette() == Some(Palette::Corvo) {
             return;
         }
         if self.over_home(cx) {
@@ -79,7 +78,7 @@ impl Shell {
     // The placeholder of the palette under a window's bar: the window's own, unless corvo's is
     // open.
     pub(super) fn asking(&self, own: &'static str) -> &'static str {
-        if self.paletting && self.commanding {
+        if self.scene.palette() == Some(Palette::Corvo) {
             COMMANDS
         } else {
             own
@@ -109,17 +108,10 @@ impl Shell {
         palette::corvo(&cx.entity().downgrade(), of, &query)
     }
 
-    // Opens the palette of the window in front, with nothing typed; with only the home, the
-    // home's, which finds the files of every project.
-    pub(super) fn open_palette(
-        &mut self,
-        commands: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    // The palette opened, with nothing typed, the keys in it: the window in front's own, the
+    // home's with only the home, which finds the files of every project, or corvo's.
+    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.before = window.focused(cx);
-        self.paletting = true;
-        self.commanding = commands;
         self.palette
             .update(cx, |palette, cx| palette.set_query("", window, cx));
         let palette = self.palette.clone();
@@ -130,11 +122,13 @@ impl Shell {
 
     // Closes the palette, the keys going back where they were.
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.paletting {
-            return;
+        if self.scene.close_palette() {
+            self.palette_closed(window, cx);
         }
-        self.paletting = false;
-        self.commanding = false;
+    }
+
+    // The keys go back where they were before the palette opened.
+    fn palette_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.before.take() {
             Some(before) => before.focus(window, cx),
             None => self.rest(window, cx),
@@ -219,7 +213,7 @@ impl Shell {
     // The home's palette, over the graph: the files of every project, Enter showing the one
     // picked on the graph and Ctrl+Enter opening it in the code.
     pub(super) fn home_palette(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        if self.commanding {
+        if self.scene.palette() == Some(Palette::Corvo) {
             let offers = self.commands(cx);
             return div()
                 .absolute()

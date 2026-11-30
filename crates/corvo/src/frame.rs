@@ -247,7 +247,11 @@ impl Frame {
         let muted = cx.theme().muted_foreground;
         h_flex()
             .gap_1p5()
-            .child(Icon::new(front.glyph()).size(px(14.)).text_color(muted))
+            .child(
+                Icon::new(shell::glyph(front))
+                    .size(px(14.))
+                    .text_color(muted),
+            )
             .child(front.name())
             .into_any_element()
     }

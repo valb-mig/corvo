@@ -4,9 +4,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use corvo_domain::keymap::Command as Run;
 use corvo_domain::server::Registry;
-use corvo_domain::{Anatomy, Chats, Share, Status, Uuid, Workbench, Workspaces, agents};
+use corvo_domain::{
+    Anatomy, Chats, Front, Over, Scene, Share, Status, Uuid, Workbench, Workspaces, agents,
+};
 use corvo_fs::{JsonChats, JsonOptions};
 use corvo_git::GitCli;
 use corvo_lsp::Hub;
@@ -84,24 +85,20 @@ pub struct Shell {
     agents: Entity<Agents>,
     dock: Entity<Dock>,
     chats: Entity<ChatWindow>,
-    chatting: bool,
     // The repositories of the linked projects, and the git window, which also takes turns with
     // the code over the home.
     repos: Entity<Repos>,
     git: Entity<GitWindow>,
-    gitting: bool,
     // The terminals of the workspace, in a window that takes turns with the others over the home,
     // and the scripts of every project linked, which the status bar runs in them.
     terminals: Entity<Terminals>,
-    terming: bool,
     scripts: Entity<Scripts>,
     scripting: bool,
+    // Which window is over the home, the code apart, and which palette is open, if one is.
+    scene: Scene,
     // The palette of the window in front, what had the keys before it opened, and the files of
     // each project for the code's palette, walked the first time it is asked.
     palette: Entity<CommandState>,
-    paletting: bool,
-    // The palette open is corvo's own, ctrl-shift-p's, over whatever is in front.
-    commanding: bool,
     before: Option<FocusHandle>,
     index: HashMap<PathBuf, Rc<Vec<Listed>>>,
     search: Search,
@@ -220,17 +217,12 @@ impl Shell {
             }),
             // The status bar counts what the home hides.
             cx.observe(&home, |_, _, cx| cx.notify()),
-            // The code comes over the home, or goes; it takes the place of the chat and git
-            // windows.
+            // The code comes over the home, or goes; it takes the place of the chat, git and
+            // terminal windows.
             cx.observe(&code, |this, code, cx| {
-                if code.read(cx).is_shown() {
-                    if this.chatting {
-                        this.chatting = false;
-                        this.dock
-                            .update(cx, |dock, cx| dock.set_chatting(false, cx));
-                    }
-                    this.gitting = false;
-                    this.terming = false;
+                if code.read(cx).is_shown() && this.scene.clear() == Some(Over::Chat) {
+                    this.dock
+                        .update(cx, |dock, cx| dock.set_chatting(false, cx));
                 }
                 cx.notify();
             }),
@@ -247,7 +239,7 @@ impl Shell {
                     // A server installed meanwhile, as from its terminal, leaves the alert.
                     shell.recheck(cx);
                     // The patch shown may have changed with the file, its change still the same.
-                    if shell.gitting {
+                    if shell.scene.is(Over::Git) {
                         shell.git.update(cx, |git, cx| git.reread(cx));
                     }
                 });
@@ -295,17 +287,13 @@ impl Shell {
             agents,
             dock,
             chats,
-            chatting: false,
             repos,
             git,
-            gitting: false,
             terminals,
-            terming: false,
             scripts,
             scripting: false,
+            scene: Scene::new(),
             palette,
-            paletting: false,
-            commanding: false,
             before: None,
             index: HashMap::new(),
             search: Search::default(),
@@ -394,53 +382,13 @@ pub enum Event {
 
 impl EventEmitter<Event> for Shell {}
 
-// A window that comes over the home, or the home itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Front {
-    Home,
-    Code,
-    Chat,
-    Git,
-    Terminal,
-}
-
-impl Front {
-    pub const ALL: [Front; 5] = [
-        Front::Home,
-        Front::Code,
-        Front::Chat,
-        Front::Git,
-        Front::Terminal,
-    ];
-
-    pub fn glyph(self) -> Glyph {
-        match self {
-            Front::Home => Glyph::House,
-            Front::Code => Glyph::Code,
-            Front::Chat => Glyph::MessageSquare,
-            Front::Git => Glyph::GitBranch,
-            Front::Terminal => Glyph::Terminal,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Front::Home => "Home",
-            Front::Code => "Code",
-            Front::Chat => "Chat",
-            Front::Git => "Git",
-            Front::Terminal => "Terminal",
-        }
-    }
-
-    // The command that brings it in front, for its keys.
-    pub fn command(self) -> Option<Run> {
-        match self {
-            Front::Home => None,
-            Front::Code => Some(Run::ShowCode),
-            Front::Chat => Some(Run::ShowChat),
-            Front::Git => Some(Run::ShowGit),
-            Front::Terminal => Some(Run::ShowTerminal),
-        }
+// The icon of a window, in the title bar and in corvo's palette.
+pub(crate) fn glyph(front: Front) -> Glyph {
+    match front {
+        Front::Home => Glyph::House,
+        Front::Code => Glyph::Code,
+        Front::Chat => Glyph::MessageSquare,
+        Front::Git => Glyph::GitBranch,
+        Front::Terminal => Glyph::Terminal,
     }
 }

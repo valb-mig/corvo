@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use corvo_domain::Script;
+use corvo_domain::{Over, Script};
 use corvo_lsp::Note;
 use corvo_ui::keys::Save;
 use corvo_ui::notice;
@@ -50,7 +50,7 @@ impl Shell {
         // The files listed for the palettes are walked again when next asked.
         self.index.clear();
         self.home_files = None;
-        if self.paletting {
+        if self.scene.palette().is_some() {
             if self.over_home(cx) {
                 self.walk(cx);
             } else {
@@ -135,7 +135,9 @@ impl Shell {
     ) {
         match event {
             git::Event::Open(path) => {
-                self.gitting = false;
+                if self.scene.is(Over::Git) {
+                    self.scene.clear();
+                }
                 self.code.update(cx, |code, cx| code.open(path, window, cx));
             }
             git::Event::Ask { project, prompt } => {
@@ -154,14 +156,14 @@ impl Shell {
                         agents.send(&prompt, &[], &project, cx);
                     }
                 });
-                if !self.chatting {
+                if !self.scene.is(Over::Chat) {
                     self.toggle_chat(window, cx);
                 }
             }
             git::Event::Chat(id) => {
                 let id = *id;
                 self.agents.update(cx, |agents, cx| agents.pick(id, cx));
-                if !self.chatting {
+                if !self.scene.is(Over::Chat) {
                     self.toggle_chat(window, cx);
                 }
             }
