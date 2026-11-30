@@ -513,6 +513,16 @@ impl Render for Dock {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.attach_paths(paths.paths(), window, cx);
             }))
+            // What the agent is at, on top, in the bar's own ground: code behind it doesn't show
+            // through.
+            .children(feed.map(|feed| {
+                div()
+                    .pt(px(10.))
+                    .pb(px(8.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(feed)
+            }))
             .children(attached)
             .child(row);
 
@@ -523,7 +533,7 @@ impl Render for Dock {
             .bottom(px(20.))
             .flex()
             .justify_center()
-            .child(v_flex().w(px(WIDTH)).gap_2().children(feed).child(bar))
+            .child(v_flex().w(px(WIDTH)).child(bar))
     }
 }
 
