@@ -180,3 +180,7 @@ world to them, and `corvo` puts it all together.
 | `crates/corvo`    | The application: composition and panes                 |
 
 Architecture decisions live in [ADR.md](ADR.md).
+
+## License
+
+[MIT](LICENSE)
