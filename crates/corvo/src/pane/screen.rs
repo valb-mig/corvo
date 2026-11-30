@@ -10,8 +10,8 @@ use gpui_kit::{
     canvas, fill, font, outline, point, px, rgb, size,
 };
 
-// The size of the terminal's text, and its line height to it.
-const FONT_SIZE: f32 = 13.;
+// The terminal's line height to the size of its text, which is the code's: it grows and shrinks
+// with it, and the grid takes as many cells as the room has at that size.
 const LINE: f32 = 1.4;
 
 // Where the grid was last painted, to find the cell under the mouse.
@@ -104,7 +104,8 @@ fn prepare(
     let theme = cx.theme();
     let (background, selection) = (theme.background, theme.selection);
     let base = font(theme.mono_font_family.clone());
-    let font_size = px(FONT_SIZE);
+    let text_size = f32::from(theme.mono_font_size);
+    let font_size = px(text_size);
     let system = window.text_system().clone();
     let id = system.resolve_font(&base);
     let cell_width = system
@@ -112,7 +113,7 @@ fn prepare(
         .map(|advance| f32::from(advance.width))
         .unwrap_or(8.)
         .max(1.);
-    let line_height = (FONT_SIZE * LINE).round();
+    let line_height = (text_size * LINE).round();
 
     let origin = (
         f32::from(bounds.origin.x) + inset.left,

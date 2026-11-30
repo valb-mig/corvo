@@ -41,6 +41,12 @@ impl Default for Keymap {
             Binding::new("ctrl-shift-j", Command::ShowTerminal, Scope::Global),
             Binding::new("ctrl-shift-f", Command::FindInFiles, Scope::Global),
             Binding::new("ctrl-k", Command::OpenPalette, Scope::Global),
+            // Shift takes = to + and - to _, and a keystroke keeps shift only for letters: these
+            // are ctrl-shift-plus and ctrl-shift-minus, of the row of digits and of the keypad.
+            Binding::new("ctrl-+", Command::GrowCode, Scope::Global),
+            Binding::new("ctrl-_", Command::ShrinkCode, Scope::Global),
+            Binding::new("ctrl-shift-add", Command::GrowCode, Scope::Global),
+            Binding::new("ctrl-shift-subtract", Command::ShrinkCode, Scope::Global),
             Binding::new("escape", Command::Dismiss, Scope::Global),
             Binding::new("ctrl-b", Command::TogglePanel, Scope::Global),
             Binding::new("alt-1", Command::GitChanges, Scope::Global),
