@@ -1,14 +1,171 @@
-# corvo
+<p align="center">
+  <img src="assets/icon/corvo.svg" width="96" alt="corvo">
+</p>
 
-A small, fast code editor written in Rust on top of [GPUI Kit](https://github.com/longbridge/gpui-kit).
+<h1 align="center">corvo</h1>
 
-## Run
+<p align="center">
+  A small, fast code editor for Linux, written in Rust on top of
+  <a href="https://github.com/longbridge/gpui-kit">GPUI Kit</a>.
+</p>
+
+---
+
+corvo opens a **workspace**: a set of project folders linked side by side, with one of them in
+front. Each workspace gets five windows that share the same projects: a home that maps them, the
+code, git, a chat with coding agents, and a terminal.
+
+## Windows
+
+### Home
+
+- Every linked project drawn as a graph of cards: folders with their size and path, files grouped
+  in piles when a folder holds many of them, changed files in sight.
+- Each project profiled at a glance: languages, stack badges, framework (Laravel, Next.js, Django,
+  Rails, Tauri, and more), containers and packages.
+- `Ctrl+K` finds files across every project, to show on the graph or open.
+- Drag to pick cards, hold `Space` to move the view; cards and camera glide instead of jumping.
+
+### Code
+
+- Editor with tabs, breadcrumbs, a file tree and the active file's outline nested under its row.
+- Language servers per linked project: completion, hover and go to definition (`F12`). Servers
+  start on demand, stop a minute after their last file closes and, under systemd, run inside a
+  memory cap.
+- Syntax from tree-sitter, justfiles included.
+- Make, rename (`F2`) and trash (`Delete`) files; find in a file and search the project
+  (`Ctrl+Shift+F`).
+- Git changes shown in the gutter, the tree, the tabs and the home.
+
+### Git
+
+Git only, over the `git` command; no forge account needed.
+
+| Screen     | Key     | What it does                                                    |
+| ---------- | ------- | --------------------------------------------------------------- |
+| Changes    | `Alt+1` | Stage by file, hunk or line, and commit                         |
+| History    | `Alt+2` | Log with the graph of branches                                  |
+| Branches   | `Alt+3` | Branches and tags, each compared to a base as a pull request is |
+| Stash      | `Alt+4` | Stashes                                                         |
+| Worktrees  | `Alt+5` | Worktrees, with the agents working in each                      |
+| Conflicts  | `Alt+6` | Resolve conflicts in place                                      |
+
+`Alt+Up` and `Alt+Down` move between the repositories of the workspace.
+
+### Chat
+
+Talks to coding agents over the [Agent Client Protocol](https://agentclientprotocol.com). Only
+the agents installed show in the picker.
+
+| Agent       | How corvo starts it                              | Needs                                    |
+| ----------- | ------------------------------------------------ | ---------------------------------------- |
+| Claude Code | `npx @agentclientprotocol/claude-agent-acp`      | Node with npx, Claude Code logged in     |
+| opencode    | `opencode acp`                                   | `curl -fsSL https://opencode.ai/install \| bash` |
+| Gemini CLI  | `gemini --experimental-acp`                      | `npm i -g @google/gemini-cli`            |
+| Codex       | `npx @zed-industries/codex-acp`                  | Node with npx, Codex logged in           |
+
+- Send images: pasted, dropped or picked.
+- Each chat keeps its own draft on disk; messages sent while the agent works wait in a queue.
+- Model, effort and mode pickers, when the agent offers them.
+- Steps fold under a line that tells what they did; background commands keep running between
+  turns.
+
+### Terminal
+
+- A shell on a pseudoterminal, read by alacritty's emulator.
+- The scripts of every linked project listed under it, ready to run: justfile recipes,
+  `package.json` and `composer.json` scripts, Makefile targets.
+
+## Install
+
+### Requirements
+
+- Rust with edition 2024 support
+- Vulkan drivers
+- Wayland or X11 development libraries
+- `git`
+- [`just`](https://github.com/casey/just), for the recipes below (optional)
+
+The first build fetches a pinned commit of `tree-sitter-just` over the network (see
+[ADR-002](ADR.md)).
+
+### Run from source
 
 ```sh
-cargo run
+just dev      # or: cargo run
 ```
 
-## Crates
+### Install for the user
+
+```sh
+just install
+```
+
+Builds a release binary into `~/.local/bin/corvo`, plus the icon and a desktop entry, so the
+launcher and Wayland find it by its app id.
+
+### Language servers
+
+Optional. corvo lists the ones it can't find under an alert, each with a way to install it.
+
+| Language              | Server                         | Install hint                              |
+| --------------------- | ------------------------------ | ----------------------------------------- |
+| Rust                  | `rust-analyzer`                | `sudo pacman -S rust-analyzer`            |
+| PHP                   | `phpactor`                     | GitHub releases                           |
+| Java                  | `jdtls`                        | `yay -S jdtls`                            |
+| Kotlin                | `kotlin-lsp`                   | GitHub releases                           |
+| Python                | `pyright-langserver`           | `npm i -g pyright`                        |
+| JavaScript/TypeScript | `tsc --lsp`                    | `npm i -g typescript`                     |
+| TOML                  | `taplo`                        | `sudo pacman -S taplo-cli`                |
+| JSON, HTML, CSS       | `vscode-*-language-server`     | `npm i -g vscode-langservers-extracted`   |
+| Bash                  | `bash-language-server`         | `npm i -g bash-language-server`           |
+| YAML                  | `yaml-language-server`         | `npm i -g yaml-language-server`           |
+
+## Keys
+
+| Keys                           | Action                                        |
+| ------------------------------ | --------------------------------------------- |
+| `Ctrl+Shift+E`                 | Code window                                   |
+| `Ctrl+Shift+G`                 | Git window                                    |
+| `Ctrl+Shift+C`                 | Chat window                                   |
+| `Ctrl+Shift+J`                 | Terminal window                               |
+| `Ctrl+K`                       | Palette of the window in front                |
+| `Ctrl+Shift+P`                 | corvo's palette: workspaces, projects, windows, commands |
+| `Ctrl+B`                       | Toggle the side panel                         |
+| `Ctrl+Shift+F`                 | Search the project's files                    |
+| `Ctrl+S`                       | Save                                          |
+| `Ctrl+Z` / `Ctrl+Y`            | Undo / redo                                   |
+| `Ctrl+Space`                   | Completion                                    |
+| `F12`                          | Go to definition                              |
+| `Ctrl+Shift+Plus` / `Minus`    | Code font a pixel bigger / smaller            |
+| `Escape`                       | Dismiss                                       |
+
+On the list of workspaces: `Ctrl+N` makes one, `F2` renames, `Delete` removes.
+
+## Where corvo keeps things
+
+Under `$XDG_CONFIG_HOME/corvo`, or `~/.config/corvo`:
+
+| Path              | What                                     |
+| ----------------- | ---------------------------------------- |
+| `workspaces.json` | Workspaces and their linked projects     |
+| `settings.json`   | Settings, such as the code font size     |
+| `agents.json`     | What each agent offers, kept between runs |
+| `chats/`          | Chats, drafts and their images           |
+
+## Development
+
+```sh
+just check    # rustfmt, clippy with -D warnings, and the tests
+just sweep    # drop build artifacts untouched for two weeks (needs cargo-sweep)
+```
+
+The `just` recipes clean `target/` on their own when `rustc` changes.
+
+### Crates
+
+Ports and adapters: `domain` holds the model and the ports, the other crates adapt the outside
+world to them, and `corvo` puts it all together.
 
 | Crate             | Role                                                   |
 | ----------------- | ------------------------------------------------------ |
@@ -22,6 +179,4 @@ cargo run
 | `crates/ui`       | Design system over GPUI Kit                            |
 | `crates/corvo`    | The application: composition and panes                 |
 
-## Requirements
-
-Rust with edition 2024 support, Vulkan drivers, and Wayland or X11 development libraries.
+Architecture decisions live in [ADR.md](ADR.md).
