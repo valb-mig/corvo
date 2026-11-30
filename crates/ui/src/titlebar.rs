@@ -10,13 +10,12 @@ use crate::button::Button;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The bar on top of the window: what it holds on the left, its title in the middle with what
-// sits beside it, and the window's buttons on the right.
+// The bar on top of the window: what it holds on the left, its title in the middle, and the
+// window's buttons on the right.
 #[derive(IntoElement)]
 pub struct TitleBar {
     children: Vec<AnyElement>,
     title: Option<AnyElement>,
-    beside: Option<AnyElement>,
     on_close: Option<Handler>,
 }
 
@@ -25,7 +24,6 @@ impl TitleBar {
         Self {
             children: Vec::new(),
             title: None,
-            beside: None,
             on_close: None,
         }
     }
@@ -33,13 +31,6 @@ impl TitleBar {
     // What sits in the middle of the bar: words, or a button opening a menu.
     pub fn title(mut self, title: impl IntoElement) -> Self {
         self.title = Some(title.into_any_element());
-        self
-    }
-
-    // What sits beside the title, after a slash, as a path goes on: what is open inside what the
-    // title names.
-    pub fn beside(mut self, element: Option<impl IntoElement>) -> Self {
-        self.beside = element.map(IntoElement::into_any_element);
         self
     }
 
@@ -135,24 +126,13 @@ impl RenderOnce for TitleBar {
                     .px_2()
                     .children(self.children),
             )
-            .child(
-                h_flex()
+            .child(h_flex().min_w_0().gap_1().children(self.title.map(|title| {
+                div()
                     .min_w_0()
-                    .gap_1()
-                    .children(self.title.map(|title| {
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(title)
-                    }))
-                    .children(self.beside.map(|beside| {
-                        h_flex()
-                            .gap_1()
-                            .child(div().text_color(cx.theme().muted_foreground).child("/"))
-                            .child(beside)
-                    })),
-            )
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title)
+            })))
             .child(buttons)
     }
 }

@@ -2,7 +2,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use corvo_domain::port::ChatStore;
-use corvo_domain::{Chat, Diff, End, Entry, Message, Part, Reply, Status, Step, StepKind, Uuid};
+use corvo_domain::{
+    Chat, Diff, Draft, End, Entry, Message, Part, Reply, Status, Step, StepKind, Uuid,
+};
 use serde::{Deserialize, Serialize};
 
 // One file per chat, in a folder per workspace, and beside it a folder with the images sent in
@@ -21,6 +23,14 @@ struct File {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     session: Option<String>,
     entries: Vec<Kept>,
+}
+
+// What the dev was writing in a chat, in a file of its own beside the chat's: `3.draft.json`.
+#[derive(Deserialize, Serialize)]
+struct KeptDraft {
+    text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    images: Vec<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -295,7 +305,7 @@ impl JsonChats {
         };
         let mut count = 0;
         for entry in entries {
-            if entry?.path().extension().is_some_and(|ext| ext == "json") {
+            if is_chat(&entry?.path()) {
                 count += 1;
             }
         }
@@ -315,6 +325,10 @@ impl JsonChats {
         self.folder(workspace).join(format!("{id}.json"))
     }
 
+    fn draft(&self, workspace: Uuid, id: u64) -> PathBuf {
+        self.folder(workspace).join(format!("{id}.draft.json"))
+    }
+
     fn images(&self, workspace: Uuid, id: u64) -> PathBuf {
         self.folder(workspace).join(id.to_string())
     }
@@ -332,10 +346,14 @@ impl ChatStore for JsonChats {
         let mut chats = Vec::new();
         for entry in entries {
             let path = entry?.path();
-            if path.extension().is_none_or(|ext| ext != "json") {
+            if !is_chat(&path) {
                 continue;
             }
-            if let Ok(chat) = read(&path) {
+            if let Ok(mut chat) = read(&path) {
+                // A draft that no longer reads is only lost words.
+                if let Ok(draft) = read_draft(&self.draft(workspace, chat.id())) {
+                    chat.set_draft(draft);
+                }
                 chats.push(chat);
             }
         }
@@ -353,6 +371,7 @@ impl ChatStore for JsonChats {
 
     fn remove(&self, workspace: Uuid, id: u64) -> io::Result<()> {
         gone(std::fs::remove_file(self.path(workspace, id)))?;
+        gone(std::fs::remove_file(self.draft(workspace, id)))?;
         gone(std::fs::remove_dir_all(self.images(workspace, id)))
     }
 
@@ -375,6 +394,48 @@ impl ChatStore for JsonChats {
         std::fs::rename(tmp, &path)?;
         Ok(path)
     }
+
+    fn save_draft(&self, workspace: Uuid, id: u64, draft: &Draft) -> io::Result<()> {
+        let path = self.draft(workspace, id);
+        if draft.is_empty() {
+            return gone(std::fs::remove_file(path));
+        }
+        let kept = KeptDraft {
+            text: draft.text.clone(),
+            images: draft.images.clone(),
+        };
+        let text = serde_json::to_string_pretty(&kept).map_err(io::Error::other)?;
+        std::fs::create_dir_all(self.folder(workspace))?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(tmp, path)
+    }
+
+    // Only an image kept for this chat, in its own folder, ever goes.
+    fn remove_image(&self, workspace: Uuid, id: u64, path: &Path) -> io::Result<()> {
+        if path.parent() != Some(self.images(workspace, id).as_path()) {
+            return Ok(());
+        }
+        gone(std::fs::remove_file(path))
+    }
+}
+
+// A chat's own file, `3.json`, not its draft beside it.
+fn is_chat(path: &Path) -> bool {
+    let draft = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().ends_with(".draft.json"));
+    !draft && path.extension().is_some_and(|ext| ext == "json")
+}
+
+// A chat's draft, as kept beside it.
+fn read_draft(path: &Path) -> io::Result<Draft> {
+    let text = std::fs::read_to_string(path)?;
+    let kept: KeptDraft = serde_json::from_str(&text).map_err(io::Error::other)?;
+    Ok(Draft {
+        text: kept.text,
+        images: kept.images,
+    })
 }
 
 // What is already gone needs no removing.

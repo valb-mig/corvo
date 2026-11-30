@@ -6,14 +6,14 @@ use corvo_ui::titlebar::TitleBar;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button as Trigger, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Window, div, px,
 };
 
 use crate::home::{self, Facts, Home};
-use crate::shell::Shell;
+use crate::shell::{self, Shell};
 
 enum Stage {
     Home(Entity<Home>),
@@ -54,12 +54,25 @@ impl Frame {
         }
     }
 
+    fn on_shell(
+        &mut self,
+        _: &Entity<Shell>,
+        event: &shell::Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            shell::Event::Switch(id) => self.switch(*id, window, cx),
+            shell::Event::Workspaces => self.back(window, cx),
+        }
+    }
+
     fn enter(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         let spaces = self.spaces.clone();
         let bench = Workbench::new(Box::new(LocalFs), Box::new(TreeSitter));
         let shell = cx.new(|cx| Shell::new(spaces, id, bench, window, cx));
+        self._subs = vec![cx.subscribe_in(&shell, window, Self::on_shell)];
         self.stage = Stage::Shell { id, shell };
-        self._subs.clear();
         cx.notify();
     }
 
@@ -145,11 +158,11 @@ impl Frame {
         });
     }
 
-    // The name in the middle of the bar on top: the app's on the home; in a workspace, its name,
-    // a click listing the workspaces to switch to.
-    fn title(&self, cx: &mut Context<Self>) -> AnyElement {
+    // The workspace's name, on the left of the bar on top, a click listing the workspaces to
+    // switch to; none on the list of workspaces.
+    fn workspace(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Stage::Shell { id: current, .. } = &self.stage else {
-            return SharedString::from("corvo").into_any_element();
+            return None;
         };
         let current = *current;
         let spaces: Vec<(Uuid, String, usize)> = self
@@ -165,40 +178,77 @@ impl Frame {
             .map(|(_, name, _)| name.clone())
             .unwrap_or_default();
         let view = cx.entity().downgrade();
-        Trigger::new("workspace")
-            .ghost()
-            .small()
-            .label(name)
-            .dropdown_caret(true)
-            .tooltip("Switch workspace")
-            .dropdown_menu(move |menu: PopupMenu, _, _| {
-                let mut menu = menu.label("Workspaces");
-                for (id, name, projects) in &spaces {
-                    let held = match projects {
-                        0 => "no projects".to_owned(),
-                        1 => "1 project".to_owned(),
-                        n => format!("{n} projects"),
-                    };
-                    let (view, id) = (view.clone(), *id);
-                    menu = menu.item(
-                        PopupMenuItem::new(format!("{name}   {held}"))
-                            .icon(Glyph::Folders)
-                            .checked(id == current)
+        Some(
+            Trigger::new("workspace")
+                .ghost()
+                .small()
+                .label(name)
+                .dropdown_caret(true)
+                .tooltip("Switch workspace")
+                .dropdown_menu(move |menu: PopupMenu, _, _| {
+                    let mut menu = menu.label("Workspaces");
+                    for (id, name, projects) in &spaces {
+                        let held = match projects {
+                            0 => "no projects".to_owned(),
+                            1 => "1 project".to_owned(),
+                            n => format!("{n} projects"),
+                        };
+                        let (view, id) = (view.clone(), *id);
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{name}   {held}"))
+                                .icon(Glyph::Folders)
+                                .checked(id == current)
+                                .on_click(move |_, window, cx| {
+                                    view.update(cx, |frame, cx| frame.switch(id, window, cx))
+                                        .ok();
+                                }),
+                        );
+                    }
+                    let back = view.clone();
+                    menu.separator().item(
+                        PopupMenuItem::new("All workspaces")
+                            .icon(Glyph::LayoutGrid)
                             .on_click(move |_, window, cx| {
-                                view.update(cx, |frame, cx| frame.switch(id, window, cx))
-                                    .ok();
+                                back.update(cx, |frame, cx| frame.back(window, cx)).ok();
                             }),
-                    );
-                }
-                let back = view.clone();
-                menu.separator().item(
-                    PopupMenuItem::new("All workspaces")
-                        .icon(Glyph::LayoutGrid)
-                        .on_click(move |_, window, cx| {
-                            back.update(cx, |frame, cx| frame.back(window, cx)).ok();
-                        }),
-                )
-            })
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    // Where the dev is, on the left of the bar on top: the workspace, then the project in front,
+    // after a slash, as a path goes on.
+    fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let workspace = self.workspace(cx)?;
+        let muted = cx.theme().muted_foreground;
+        Some(
+            h_flex()
+                .min_w_0()
+                .gap_1()
+                .child(workspace)
+                .children(self.front(cx).map(|front| {
+                    h_flex()
+                        .gap_1()
+                        .child(div().text_color(muted).child("/"))
+                        .child(front)
+                }))
+                .into_any_element(),
+        )
+    }
+
+    // The middle of the bar on top: the window in front in a workspace, the app's name on the
+    // list of workspaces.
+    fn title(&self, cx: &App) -> AnyElement {
+        let Stage::Shell { shell, .. } = &self.stage else {
+            return SharedString::from("corvo").into_any_element();
+        };
+        let front = shell.read(cx).in_front(cx);
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .gap_1p5()
+            .child(Icon::new(front.glyph()).size(px(14.)).text_color(muted))
+            .child(front.name())
             .into_any_element()
     }
 
@@ -226,8 +276,8 @@ impl Render for Frame {
                     .on_close(move |window, cx| {
                         view.update(cx, |frame, cx| frame.close(window, cx)).ok();
                     })
-                    .title(self.title(cx))
-                    .beside(self.front(cx)),
+                    .children(self.crumbs(cx))
+                    .title(self.title(cx)),
             )
             .child(div().flex_1().min_h_0().child(body))
     }

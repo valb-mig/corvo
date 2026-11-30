@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -16,6 +16,8 @@ pub struct Attached {
     pub ext: &'static str,
     pub bytes: Arc<Vec<u8>>,
     pub preview: ImageSource,
+    // Where it was kept for its chat, once in a draft: sending it keeps it no second time.
+    pub kept: Option<PathBuf>,
 }
 
 fn next_id() -> u64 {
@@ -79,6 +81,7 @@ fn from_image(image: &Image) -> Result<Attached, String> {
         ext,
         bytes: Arc::new(image.bytes.clone()),
         preview: Arc::new(Image::from_bytes(image.format, image.bytes.clone())).into(),
+        kept: None,
     })
 }
 
@@ -112,5 +115,13 @@ pub fn from_path(path: &Path) -> Result<Attached, String> {
         ext,
         bytes: Arc::new(bytes),
         preview: path.to_path_buf().into(),
+        kept: None,
     })
+}
+
+// An image of a draft, read back from where it was kept for its chat.
+pub fn kept(path: &Path) -> Result<Attached, String> {
+    let mut image = from_path(path)?;
+    image.kept = Some(path.to_path_buf());
+    Ok(image)
 }

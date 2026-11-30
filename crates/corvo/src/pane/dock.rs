@@ -2,14 +2,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use corvo_domain::{Chat, Choice, End, Message, Pick};
+use corvo_domain::{Chat, Choice, Draft, End, Message, Pick};
 use corvo_ui::agent::AgentLogo;
+use corvo_ui::keys::{EditQueued, QUEUE};
 use corvo_ui::spinner::Spinner;
 use corvo_ui::{field, notice};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -18,7 +19,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use crate::agents::{Agents, now};
+use crate::agents::{Agents, Note, now};
 use crate::attach::{self, Attached};
 
 // The folder a new chat works in: the project in focus.
@@ -30,6 +31,8 @@ pub enum Event {
 }
 
 const WIDTH: f32 = 680.;
+// How many lines the field shows at most before it scrolls.
+const ROWS: usize = 5;
 
 // The agent, always in view at the foot of the window: above the bar, with no background, the
 // last message of the dev and what the agent is at; the bar with the agent button, the field and
@@ -37,9 +40,15 @@ const WIDTH: f32 = 680.;
 pub struct Dock {
     agents: Entity<Agents>,
     project: Project,
-    field: Entity<field::State>,
+    field: Entity<TextareaState>,
     // The images going with the next message.
     images: Vec<Attached>,
+    // The chat whose draft the field holds; none for a chat not begun yet.
+    shown: Option<u64>,
+    // The draft of the chat not begun yet, while another one is shown.
+    fresh: (String, Vec<Attached>),
+    // The draft is written down a moment after the last key, not on each.
+    _saving: Option<Task<()>>,
     picker: Entity<Picker>,
     picking: bool,
     chatting: bool,
@@ -57,14 +66,18 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let field = cx.new(|cx| field::state("Ask the agent…", window, cx));
+        let field = cx.new(|cx| field::message("Ask the agent…", ROWS, window, cx));
         let picker = cx.new(|_| Picker {
             agents: agents.clone(),
             project: project.clone(),
         });
         let subs = vec![
             cx.subscribe_in(&field, window, Self::on_field),
-            cx.observe(&agents, |_, _, cx| cx.notify()),
+            cx.observe_in(&agents, window, |this, _, window, cx| {
+                this.follow(window, cx);
+                cx.notify();
+            }),
+            cx.subscribe_in(&agents, window, Self::on_agents),
         ];
         // The time of a reply at work goes on by the second.
         let tick = cx.spawn(async move |this, cx| {
@@ -80,18 +93,209 @@ impl Dock {
                 }
             }
         });
-        Self {
+        let mut dock = Self {
             agents,
             project,
             field,
             images: Vec::new(),
+            shown: None,
+            fresh: Default::default(),
+            _saving: None,
             picker,
             picking: false,
             chatting: false,
             hint: SharedString::default(),
             _subs: subs,
             _tick: tick,
+        };
+        dock.follow(window, cx);
+        dock
+    }
+
+    // The chat picked changed: what the field holds goes into the draft of the chat left, and
+    // the field takes the draft of the chat picked, its images read back from where they were
+    // kept.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.agents.read(cx).chats().active_id();
+        if active == self.shown {
+            return;
         }
+        self._saving = None;
+        self.keep_draft(cx);
+        self.shown = active;
+        let (text, images) = match active {
+            Some(id) => {
+                let draft = self.agents.read(cx).draft(id).cloned().unwrap_or_default();
+                let images = draft
+                    .images
+                    .iter()
+                    .filter_map(|path| attach::kept(path).ok())
+                    .collect();
+                (draft.text, images)
+            }
+            None => std::mem::take(&mut self.fresh),
+        };
+        self.images = images;
+        self.field
+            .update(cx, |field, cx| field.set_value(text, window, cx));
+    }
+
+    // What the field holds, written into the draft of the chat it belongs to; for a chat not
+    // begun yet, kept aside.
+    fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().to_string();
+        match self.shown {
+            Some(id) => {
+                let images = self.images.iter().filter_map(|image| image.kept.clone());
+                let draft = Draft {
+                    text,
+                    images: images.collect(),
+                };
+                self.agents
+                    .update(cx, |agents, cx| agents.set_draft(id, draft, cx));
+            }
+            None => self.fresh = (text, self.images.clone()),
+        }
+    }
+
+    // What was queued comes back to be written again, before what the field holds; into the
+    // draft of its chat when another one is shown.
+    fn on_agents(
+        &mut self,
+        _: &Entity<Agents>,
+        note: &Note,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Note::Unqueued { chat, message } = note else {
+            return;
+        };
+        let joined = |first: &str, then: &str| {
+            [first.trim(), then.trim()]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        if self.shown == Some(*chat) {
+            let text = joined(&message.text, &self.field.read(cx).value());
+            let mut images: Vec<Attached> = message
+                .images
+                .iter()
+                .filter_map(|path| attach::kept(path).ok())
+                .collect();
+            images.append(&mut self.images);
+            self.images = images;
+            self.field
+                .update(cx, |field, cx| field.set_value(text, window, cx));
+            self.keep_draft(cx);
+        } else {
+            let mut draft = self
+                .agents
+                .read(cx)
+                .draft(*chat)
+                .cloned()
+                .unwrap_or_default();
+            draft.text = joined(&message.text, &draft.text);
+            let mut images = message.images.clone();
+            images.append(&mut draft.images);
+            draft.images = images;
+            self.agents
+                .update(cx, |agents, cx| agents.set_draft(*chat, draft, cx));
+        }
+        cx.notify();
+    }
+
+    // Up, with nothing written: the message queued last comes back into the field.
+    fn edit_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let empty = self.field.read(cx).value().is_empty() && self.images.is_empty();
+        if !empty {
+            return false;
+        }
+        let Some(message) = self.agents.update(cx, |agents, cx| agents.unqueue_last(cx)) else {
+            return false;
+        };
+        self.images = message
+            .images
+            .iter()
+            .filter_map(|path| attach::kept(path).ok())
+            .collect();
+        self.field
+            .update(cx, |field, cx| field.set_value(message.text, window, cx));
+        true
+    }
+
+    // What is queued in the chat picked, inside the bar: each message, to take out, and how
+    // the queue goes.
+    fn queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let queued: Vec<String> = self
+            .agents
+            .read(cx)
+            .active()?
+            .queued()
+            .iter()
+            .map(|message| {
+                let mut said = one_line(&message.text);
+                match message.images.len() {
+                    0 => {}
+                    1 => said.push_str(" · 1 image"),
+                    n => said.push_str(&format!(" · {n} images")),
+                }
+                said
+            })
+            .collect();
+        if queued.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (muted, border) = (theme.muted_foreground, theme.border);
+        let rows = queued.into_iter().enumerate().map(|(ix, said)| {
+            h_flex()
+                .gap_2()
+                .min_w_0()
+                .text_color(muted)
+                .child(lead(
+                    Icon::new(Glyph::Clock).size(px(12.)).text_color(muted),
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(said))
+                .child(
+                    Button::new(("unqueue", ix))
+                        .ghost()
+                        .xsmall()
+                        .icon(Glyph::X)
+                        .tooltip("Take it out of the queue")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.agents
+                                .update(cx, |agents, cx| agents.remove_queued(ix, cx));
+                        })),
+                )
+        });
+        Some(
+            v_flex()
+                .px_3()
+                .pt(px(8.))
+                .pb(px(8.))
+                .gap_1()
+                .text_xs()
+                .border_b_1()
+                .border_color(border)
+                .children(rows)
+                .child(
+                    div()
+                        .text_color(muted)
+                        .child("Queued: goes when the reply ends · ↑ edits · Ctrl+Enter sends now"),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn keep_draft_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._saving = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            this.update(cx, |this, cx| this.keep_draft(cx)).ok();
+        }));
     }
 
     pub fn set_chatting(&mut self, chatting: bool, cx: &mut Context<Self>) {
@@ -105,24 +309,32 @@ impl Dock {
 
     fn on_field(
         &mut self,
-        _: &Entity<field::State>,
+        _: &Entity<TextareaState>,
         event: &field::Event,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field::Event::PressEnter { .. } = event else {
+        let field::Event::PressEnter { secondary, .. } = event else {
+            if let field::Event::Change = event {
+                self.keep_draft_soon(window, cx);
+            }
             return;
         };
+        let now = *secondary;
         let text = self.field.read(cx).value().to_string();
         if text.trim().is_empty() && self.images.is_empty() {
             return;
         }
-        // While the agent works, what was written stays in the field, and the images with it.
+        // While the agent works, Enter queues it and Ctrl+Enter stops the reply to send it now.
         let project = (self.project)(cx);
         let images = self.images.clone();
-        let sent = self
-            .agents
-            .update(cx, |agents, cx| agents.send(&text, &images, &project, cx));
+        let sent = self.agents.update(cx, |agents, cx| {
+            if now {
+                agents.interrupt(&text, &images, &project, cx)
+            } else {
+                agents.send(&text, &images, &project, cx)
+            }
+        });
         if sent {
             self.images.clear();
             self.field
@@ -138,7 +350,18 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Into the draft of a chat begun, an image is kept with the chat at once.
+        let mut images = images;
+        if let Some(id) = self.shown {
+            for image in &mut images {
+                match self.agents.read(cx).keep_image(id, image) {
+                    Ok(path) => image.kept = Some(path),
+                    Err(err) => notice::warn(format!("{}: {err}", image.name), window, cx),
+                }
+            }
+        }
         self.images.extend(images);
+        self.keep_draft_soon(window, cx);
         for why in refused {
             notice::warn(why, window, cx);
         }
@@ -187,7 +410,12 @@ impl Dock {
     }
 
     fn detach(&mut self, id: u64, cx: &mut Context<Self>) {
+        let gone = self.images.iter().find(|image| image.id == id);
+        if let (Some(chat), Some(path)) = (self.shown, gone.and_then(|image| image.kept.clone())) {
+            self.agents.read(cx).remove_image(chat, &path);
+        }
         self.images.retain(|image| image.id != id);
+        self.keep_draft(cx);
         cx.notify();
     }
 
@@ -464,7 +692,7 @@ impl Render for Dock {
             }));
 
         // A paste with images keeps them beside the field; one with none goes in as text.
-        let field = Input::new(&self.field).appearance(false).on_paste({
+        let field = Textarea::new(&self.field).appearance(false).on_paste({
             let view = cx.entity().downgrade();
             move |item, window, cx| {
                 let Some((images, refused)) = attach::pasted(item) else {
@@ -481,17 +709,45 @@ impl Render for Dock {
             .icon(Glyph::Paperclip)
             .tooltip("Attach images")
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
+        // Up takes back what was queued while nothing is written.
+        let can_edit_queued = self.images.is_empty()
+            && self.field.read(cx).value().is_empty()
+            && self
+                .agents
+                .read(cx)
+                .active()
+                .is_some_and(|chat| !chat.queued().is_empty());
+        // The field grows upward with what is written; the buttons stay by its last line.
         let row = h_flex()
-            .h(px(48.))
+            .min_h(px(48.))
             .px(px(7.))
+            .py(px(7.))
+            .items_end()
             .gap_1()
             .child(picker)
-            .child(div().w(px(1.)).h(px(20.)).mx_1().bg(theme.border))
-            .child(div().flex_1().min_w_0().child(field))
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(20.))
+                    .mx_1()
+                    .mb(px(7.))
+                    .bg(theme.border),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(can_edit_queued, |this| this.key_context(QUEUE))
+                    .on_action(cx.listener(|this, _: &EditQueued, window, cx| {
+                        this.edit_queued(window, cx);
+                    }))
+                    .child(field),
+            )
             .child(clip)
             .children(stop)
             .child(chat);
         let attached = self.attached(cx);
+        let queue = self.queue(cx);
         let theme = cx.theme();
         let ring = theme.ring;
         // It floats over the panes: a click that misses its controls stops at the bar.
@@ -508,6 +764,17 @@ impl Render for Dock {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.attach_paths(paths.paths(), window, cx);
             }))
+            // What the agent is at, on top, in the bar's own ground: code behind it doesn't show
+            // through.
+            .children(feed.map(|feed| {
+                div()
+                    .pt(px(10.))
+                    .pb(px(8.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(feed)
+            }))
+            .children(queue)
             .children(attached)
             .child(row);
 
@@ -518,7 +785,7 @@ impl Render for Dock {
             .bottom(px(20.))
             .flex()
             .justify_center()
-            .child(v_flex().w(px(WIDTH)).gap_2().children(feed).child(bar))
+            .child(v_flex().w(px(WIDTH)).child(bar))
     }
 }
 

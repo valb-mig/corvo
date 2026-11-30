@@ -15,6 +15,9 @@ pub enum Command {
     ShowTerminal,
     // Opens the palette of the window in front, or closes it.
     OpenPalette,
+    // Opens corvo's own palette, over whatever is in front: the workspaces, the projects, the
+    // windows and what can be done; or closes it.
+    OpenCommands,
     // Sets the code a pixel bigger or smaller: in the editor, the diffs and the terminal.
     GrowCode,
     ShrinkCode,

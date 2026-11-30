@@ -2,20 +2,27 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use corvo_domain::{Doc, Script, Workbench, ago};
+use corvo_domain::keymap::{self, Command, Keymap};
+use corvo_domain::{Doc, Script, Uuid, Workbench, ago};
+use corvo_ui::keys::{FindInFiles, GrowCode, ShrinkCode, TogglePanel};
 use gpui_kit::assets::IconName as Glyph;
-use gpui_kit::{App, Entity, SharedString, Window};
+use gpui_kit::{Action, App, Entity, SharedString, WeakEntity, Window};
 
 use crate::agents::{Agents, now};
+use crate::home::tilde;
 use crate::pane::chats::ChatWindow;
 use crate::pane::code::Code;
 use crate::pane::overview::Overview;
 use crate::pane::terminals::Terminals;
+use crate::shell::{self, Front, Shell, name_of};
 
 // How many files of a project the code's palette lists at most, of those that match.
 const SHOWN: usize = 50;
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+
+// What an action of corvo's own palette dispatches, made when it is picked.
+type MakeAction = fn() -> Box<dyn Action>;
 
 // One thing a window's palette offers: what it shows, what picking it does, and what picking it
 // with Ctrl held does, when that is something else.
@@ -51,6 +58,127 @@ impl Offer {
         self.detail = Some(detail.into());
         self
     }
+}
+
+// What corvo's own palette offers, ctrl-shift-p's: the projects of the workspace open, the
+// other workspaces, the windows, and what can be done, each telling the keys that do it.
+pub struct Corvo<'a> {
+    pub workspaces: &'a [(Uuid, String, usize)],
+    pub current: Uuid,
+    pub projects: &'a [PathBuf],
+    pub project: Option<&'a Path>,
+    pub front: Front,
+    pub keymap: &'a Keymap,
+}
+
+pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
+    let keys = |command: Command| of.keymap.chord_of(command).map(keymap::shown);
+    let tell = |kind: &str, more: Option<String>, here: bool| {
+        let mut detail = kind.to_owned();
+        if let Some(more) = more {
+            detail = format!("{detail} · {more}");
+        }
+        if here {
+            detail.push_str(" · in front");
+        }
+        detail
+    };
+    let mut offers = Vec::new();
+    for project in of.projects {
+        let (shell, picked) = (shell.clone(), project.clone());
+        let here = of.project == Some(project.as_path());
+        offers.push(
+            Offer::new(Glyph::Folder, name_of(project), move |window, cx| {
+                let picked = picked.clone();
+                shell
+                    .update(cx, |shell, cx| shell.pick_from_bar(picked, window, cx))
+                    .ok();
+            })
+            .detail(tell("Project", Some(tilde(project)), here)),
+        );
+    }
+    for (id, name, projects) in of.workspaces.iter().filter(|(id, ..)| *id != of.current) {
+        let (shell, id) = (shell.clone(), *id);
+        let held = match projects {
+            1 => "1 project".to_owned(),
+            n => format!("{n} projects"),
+        };
+        offers.push(
+            Offer::new(Glyph::Folders, name.clone(), move |_, cx| {
+                shell
+                    .update(cx, |_, cx| cx.emit(shell::Event::Switch(id)))
+                    .ok();
+            })
+            .detail(tell("Workspace", Some(held), false)),
+        );
+    }
+    let back = shell.clone();
+    offers.push(
+        Offer::new(Glyph::LayoutGrid, "All workspaces", move |_, cx| {
+            back.update(cx, |_, cx| cx.emit(shell::Event::Workspaces))
+                .ok();
+        })
+        .detail("Workspace"),
+    );
+    for front in Front::ALL {
+        let shell = shell.clone();
+        offers.push(
+            Offer::new(front.glyph(), front.name(), move |window, cx| {
+                shell
+                    .update(cx, |shell, cx| shell.bring(front, window, cx))
+                    .ok();
+            })
+            .detail(tell(
+                "Window",
+                front.command().and_then(keys),
+                front == of.front,
+            )),
+        );
+    }
+    let linker = shell.clone();
+    offers.push(
+        Offer::new(Glyph::FolderPlus, "Link folder…", move |window, cx| {
+            linker.update(cx, |shell, cx| shell.browse(window, cx)).ok();
+        })
+        .detail("Action"),
+    );
+    let actions: [(Glyph, &str, Command, MakeAction); 4] = [
+        (Glyph::Search, "Find in files", Command::FindInFiles, || {
+            Box::new(FindInFiles)
+        }),
+        (
+            Glyph::PanelRight,
+            "Show or hide the panel",
+            Command::TogglePanel,
+            || Box::new(TogglePanel),
+        ),
+        (
+            Glyph::ZoomIn,
+            "Make the code bigger",
+            Command::GrowCode,
+            || Box::new(GrowCode),
+        ),
+        (
+            Glyph::ZoomOut,
+            "Make the code smaller",
+            Command::ShrinkCode,
+            || Box::new(ShrinkCode),
+        ),
+    ];
+    for (glyph, label, command, action) in actions {
+        offers.push(
+            Offer::new(glyph, label, move |window, cx| {
+                window.dispatch_action(action(), cx);
+            })
+            .detail(tell("Action", keys(command), false)),
+        );
+    }
+    let words = words(query);
+    offers.retain(|offer| {
+        let detail = offer.detail.as_deref().unwrap_or_default();
+        has(&words, &format!("{} {detail}", offer.label).to_lowercase())
+    });
+    offers
 }
 
 // Whether every word of the query is in the text, in any case.
