@@ -191,7 +191,8 @@ impl Terminals {
     ) -> Option<Arc<Terminal>> {
         let cwd = cwd.unwrap_or_else(|| (self.project)(cx));
         let size = self.size();
-        let (session, mut events) = match Terminal::spawn(Launch::shell(cwd, size)) {
+        let launch = Launch::shell(cwd, size).without(crate::fonts::own());
+        let (session, mut events) = match Terminal::spawn(launch) {
             Ok(started) => started,
             Err(err) => {
                 notice::error(format!("Terminal: {err}"), window, cx);
