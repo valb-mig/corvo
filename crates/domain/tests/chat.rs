@@ -470,3 +470,18 @@ fn nothing_tells_of_the_background_once_the_agent_is_gone() {
     chat.settle();
     assert_eq!(chat.background().count(), 0, "nor once the app closed");
 }
+
+#[test]
+fn a_reply_copies_as_its_words_without_its_steps() {
+    let mut chat = chat();
+    chat.ask("roda", 110);
+    let reply = chat.reply_mut().unwrap();
+    reply.say("Vou rodar os testes.\n");
+    reply.step(Step::new("t1", StepKind::Run, "cargo test"));
+    reply.say("  ");
+    reply.step(Step::new("t2", StepKind::Read, "Read a.rs"));
+    reply.say("Passaram.");
+    assert_eq!(reply.text(), "Vou rodar os testes.\n\nPassaram.");
+    assert_eq!(chat.step("t2").unwrap().title(), "Read a.rs");
+    assert!(chat.step("t3").is_none());
+}

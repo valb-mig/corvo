@@ -333,6 +333,13 @@ impl Chat {
         self.updated = now;
     }
 
+    pub fn step(&self, id: &str) -> Option<&Step> {
+        self.entries.iter().rev().find_map(|entry| match entry {
+            Entry::Reply(reply) => reply.steps().find(|step| step.id == id),
+            _ => None,
+        })
+    }
+
     // A step of any reply, the latest first: news of a command can come once its reply is over.
     pub fn step_mut(&mut self, id: &str) -> Option<&mut Step> {
         self.entries.iter_mut().rev().find_map(|entry| match entry {
@@ -546,6 +553,19 @@ impl Reply {
     // The agent took it up on its own: it answers no message.
     pub fn is_unasked(&self) -> bool {
         self.unasked
+    }
+
+    // Its words without the steps between them, each text apart from the next: what copying the
+    // reply takes.
+    pub fn text(&self) -> String {
+        self.parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) if !text.trim().is_empty() => Some(text.trim()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     // Words come in pieces: one after another make one text.
