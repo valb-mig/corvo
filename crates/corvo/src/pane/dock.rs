@@ -9,7 +9,7 @@ use corvo_ui::{field, notice};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -30,6 +30,8 @@ pub enum Event {
 }
 
 const WIDTH: f32 = 680.;
+// How many lines the field shows at most before it scrolls.
+const ROWS: usize = 5;
 
 // The agent, always in view at the foot of the window: above the bar, with no background, the
 // last message of the dev and what the agent is at; the bar with the agent button, the field and
@@ -37,7 +39,7 @@ const WIDTH: f32 = 680.;
 pub struct Dock {
     agents: Entity<Agents>,
     project: Project,
-    field: Entity<field::State>,
+    field: Entity<TextareaState>,
     // The images going with the next message.
     images: Vec<Attached>,
     picker: Entity<Picker>,
@@ -57,7 +59,7 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let field = cx.new(|cx| field::state("Ask the agent…", window, cx));
+        let field = cx.new(|cx| field::message("Ask the agent…", ROWS, window, cx));
         let picker = cx.new(|_| Picker {
             agents: agents.clone(),
             project: project.clone(),
@@ -105,7 +107,7 @@ impl Dock {
 
     fn on_field(
         &mut self,
-        _: &Entity<field::State>,
+        _: &Entity<TextareaState>,
         event: &field::Event,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -464,7 +466,7 @@ impl Render for Dock {
             }));
 
         // A paste with images keeps them beside the field; one with none goes in as text.
-        let field = Input::new(&self.field).appearance(false).on_paste({
+        let field = Textarea::new(&self.field).appearance(false).on_paste({
             let view = cx.entity().downgrade();
             move |item, window, cx| {
                 let Some((images, refused)) = attach::pasted(item) else {
@@ -481,12 +483,15 @@ impl Render for Dock {
             .icon(Glyph::Paperclip)
             .tooltip("Attach images")
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
+        // The field grows upward with what is written; the buttons stay by its last line.
         let row = h_flex()
-            .h(px(48.))
+            .min_h(px(48.))
             .px(px(7.))
+            .py(px(7.))
+            .items_end()
             .gap_1()
             .child(picker)
-            .child(div().w(px(1.)).h(px(20.)).mx_1().bg(theme.border))
+            .child(div().w(px(1.)).h(px(20.)).mx_1().mb(px(7.)).bg(theme.border))
             .child(div().flex_1().min_w_0().child(field))
             .child(clip)
             .children(stop)
