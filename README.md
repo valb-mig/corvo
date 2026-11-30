@@ -9,6 +9,10 @@
   <a href="https://github.com/longbridge/gpui-kit">GPUI Kit</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/valb-mig/corvo/actions/workflows/check.yml"><img src="https://github.com/valb-mig/corvo/actions/workflows/check.yml/badge.svg" alt="check"></a>
+</p>
+
 ---
 
 corvo opens a **workspace**: a set of project folders linked side by side, with one of them in
@@ -80,7 +84,7 @@ the agents installed show in the picker.
 
 ### Requirements
 
-- Rust with edition 2024 support
+- Rust 1.99, pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
 - Vulkan drivers
 - Wayland or X11 development libraries
 - `git`
@@ -160,7 +164,9 @@ just check    # rustfmt, clippy with -D warnings, and the tests
 just sweep    # drop build artifacts untouched for two weeks (needs cargo-sweep)
 ```
 
-The `just` recipes clean `target/` on their own when `rustc` changes.
+The `just` recipes clean `target/` on their own when `rustc` changes. CI runs `rustfmt --check`
+and `just check` on every push to `main` and every pull request. Clippy's lints are denied in the
+workspace manifest too, so a bare `cargo clippy` holds the same line.
 
 ### Crates
 
@@ -176,7 +182,7 @@ world to them, and `corvo` puts it all together.
 | `crates/agent`    | Agent client over ACP: processes, JSON-RPC, sessions   |
 | `crates/syntax`   | Code outline from tree-sitter for the `Syntax` port    |
 | `crates/terminal` | Terminal: shell on a pseudoterminal, emulator, keys    |
-| `crates/ui`       | Design system over GPUI Kit                            |
+| `crates/ui`       | Components and widgets over GPUI Kit                   |
 | `crates/corvo`    | The application: composition and panes                 |
 
 Architecture decisions live in [ADR.md](ADR.md).

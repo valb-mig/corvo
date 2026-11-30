@@ -1,0 +1,6 @@
+# The Rust corvo is built and checked with. rustup, as on CI, installs and uses it; Arch's own rust
+# package has no rustup and ignores this file, so keep it on the version pacman ships.
+[toolchain]
+channel = "1.99.0"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
