@@ -11,6 +11,7 @@ fn sh() -> (Terminal, UnboundedReceiver<Event>) {
         cwd: std::env::temp_dir(),
         program: Some(("sh".to_owned(), Vec::new())),
         size: Size::new(80, 24),
+        hide: Vec::new(),
     };
     Terminal::spawn(launch).expect("sh starts")
 }
@@ -50,6 +51,22 @@ fn what_is_typed_runs_and_shows() {
     terminal.type_line("echo corvo-$((40 + 2))", true);
 
     until(&terminal, shows("corvo-42"));
+}
+
+#[test]
+fn what_is_hidden_reaches_the_program_empty() {
+    let launch = Launch {
+        cwd: std::env::temp_dir(),
+        program: Some(("sh".to_owned(), Vec::new())),
+        size: Size::new(80, 24),
+        hide: Vec::new(),
+    }
+    .without(&["HOME"]);
+    let (terminal, _events) = Terminal::spawn(launch).expect("sh starts");
+
+    terminal.type_line("echo \"home=[$HOME]\"", true);
+
+    until(&terminal, shows("home=[]"));
 }
 
 #[test]

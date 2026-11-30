@@ -82,6 +82,8 @@ pub struct Hub {
 struct Shared {
     events: UnboundedSender<Event>,
     state: Mutex<State>,
+    // What the agents start without: set in corvo's environment for corvo alone.
+    hide: Vec<String>,
 }
 
 #[derive(Default)]
@@ -121,10 +123,16 @@ struct Waiting {
 
 impl Hub {
     pub fn new(specs: Vec<AgentSpec>) -> (Self, UnboundedReceiver<Event>) {
+        Self::hiding(specs, &[])
+    }
+
+    // A hub whose agents start without these variables of corvo's environment.
+    pub fn hiding(specs: Vec<AgentSpec>, vars: &[&str]) -> (Self, UnboundedReceiver<Event>) {
         let (events, rx) = unbounded();
         let shared = Arc::new(Shared {
             events,
             state: Mutex::new(State::default()),
+            hide: vars.iter().map(|var| (*var).to_owned()).collect(),
         });
         (Self { specs, shared }, rx)
     }
@@ -446,7 +454,8 @@ impl Shared {
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
         let shared = Arc::downgrade(self);
         let agent = spec.id().to_owned();
-        Conn::spawn(&program, spec.args(), cwd, log(spec.id()), move |msg| {
+        let log = log(spec.id());
+        Conn::spawn(&program, spec.args(), cwd, &self.hide, log, move |msg| {
             if let Some(shared) = shared.upgrade() {
                 shared.incoming(&agent, msg);
             }

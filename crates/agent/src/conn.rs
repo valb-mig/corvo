@@ -39,6 +39,7 @@ impl Conn {
         program: &Path,
         args: &[String],
         cwd: &Path,
+        hide: &[String],
         log: Stdio,
         on: impl Fn(Incoming) + Send + 'static,
     ) -> io::Result<Arc<Self>> {
@@ -48,6 +49,9 @@ impl Conn {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log);
+        for var in hide {
+            cmd.env_remove(var);
+        }
         orphan_guard(&mut cmd);
         let mut child = cmd.spawn()?;
         let stdin = child.stdin.take().ok_or_else(broken)?;

@@ -90,6 +90,8 @@ pub struct Launch {
     pub cwd: PathBuf,
     pub program: Option<(String, Vec<String>)>,
     pub size: Size,
+    // What corvo set in its own environment for itself, kept from the program.
+    pub hide: Vec<String>,
 }
 
 impl Launch {
@@ -98,7 +100,13 @@ impl Launch {
             cwd: cwd.into(),
             program: None,
             size,
+            hide: Vec::new(),
         }
+    }
+
+    pub fn without(mut self, vars: &[&str]) -> Self {
+        self.hide.extend(vars.iter().map(|var| (*var).to_owned()));
+        self
     }
 }
 
@@ -255,7 +263,7 @@ impl Terminal {
                 .map(|(program, args)| Shell::new(program, args)),
             working_directory: Some(launch.cwd.clone()),
             drain_on_exit: true,
-            env: env(),
+            env: env(&launch.hide),
         };
         let pty = tty::new(&options, launch.size.window(), 0)?;
         let pid = pty.child().id();
@@ -576,8 +584,9 @@ fn side(half: Half) -> Side {
     }
 }
 
-// What the programs in the terminal are told about it.
-fn env() -> HashMap<String, String> {
+// What the programs in the terminal are told about it. What is hidden goes empty: the terminal can
+// only add to the environment the shell gets, not take from it.
+fn env(hide: &[String]) -> HashMap<String, String> {
     let term = if terminfo("alacritty") {
         "alacritty"
     } else {
@@ -591,6 +600,9 @@ fn env() -> HashMap<String, String> {
         ("ALACRITTY_WINDOW_ID".to_owned(), String::new()),
         ("WINDOWID".to_owned(), String::new()),
     ])
+    .into_iter()
+    .chain(hide.iter().map(|var| (var.clone(), String::new())))
+    .collect()
 }
 
 // Whether the system describes a terminal by that name.
