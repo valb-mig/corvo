@@ -1,6 +1,7 @@
 mod agents;
 mod assist;
 mod attach;
+mod fonts;
 mod frame;
 mod home;
 mod palette;
@@ -20,6 +21,7 @@ use gpui_kit::{
 use frame::Frame;
 
 fn main() -> anyhow::Result<()> {
+    fonts::set();
     display()?;
     let spaces = Workspaces::load(Box::new(JsonStore::config()?))?;
     let settings = JsonSettings::config()?;

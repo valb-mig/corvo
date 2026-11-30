@@ -162,7 +162,7 @@ impl Shell {
         let missing = cx.new(|_| Missing::default());
 
         let (chat_list, trouble) = load_chats(id);
-        let (agent_hub, mut agent_events) = corvo_agent::Hub::new(agents());
+        let (agent_hub, mut agent_events) = corvo_agent::Hub::hiding(agents(), crate::fonts::own());
         let store = Box::new(option_store());
         let agents = cx.new(|_| Agents::new(agent_hub, chat_list, store));
         git.update(cx, |git, cx| git.set_agents(agents.clone(), cx));
