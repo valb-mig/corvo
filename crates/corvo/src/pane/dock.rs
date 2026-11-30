@@ -717,21 +717,21 @@ impl Render for Dock {
                 .read(cx)
                 .active()
                 .is_some_and(|chat| !chat.queued().is_empty());
-        // The field grows upward with what is written; the buttons stay by its last line.
+        // The field grows upward with what is written; the buttons stay by its last line, in its
+        // middle: a line of the field is 36px high (a 20px line with 8px above and below), a small
+        // button 24px.
+        let by_last_line = px((36. - 24.) / 2.);
         let row = h_flex()
-            .min_h(px(48.))
             .px(px(7.))
-            .py(px(7.))
+            .py(px(6.))
             .items_end()
             .gap_1()
-            .child(picker)
             .child(
-                div()
-                    .w(px(1.))
-                    .h(px(20.))
-                    .mx_1()
-                    .mb(px(7.))
-                    .bg(theme.border),
+                h_flex()
+                    .gap_1()
+                    .mb(by_last_line)
+                    .child(picker)
+                    .child(div().w(px(1.)).h(px(20.)).mx_1().bg(theme.border)),
             )
             .child(
                 div()
@@ -743,9 +743,14 @@ impl Render for Dock {
                     }))
                     .child(field),
             )
-            .child(clip)
-            .children(stop)
-            .child(chat);
+            .child(
+                h_flex()
+                    .gap_1()
+                    .mb(by_last_line)
+                    .child(clip)
+                    .children(stop)
+                    .child(chat),
+            );
         let attached = self.attached(cx);
         let queue = self.queue(cx);
         let theme = cx.theme();
