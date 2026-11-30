@@ -46,3 +46,5 @@ tree-sitter-typescript = "0.23"
 
 [profile.dev.package."*"]
 opt-level = 3
+# Lines are enough to follow a backtrace through a dependency; the rest of its debug info only weighs on every link.
+debug = "line-tables-only"
