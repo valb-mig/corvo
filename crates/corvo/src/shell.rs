@@ -397,6 +397,21 @@ impl Shell {
 
     // The project in front, beside the workspace's name in the title bar; a click lists the
     // projects linked, a pick brings one in front, and more folders are linked from there.
+    // The window in front, for the bar on top: its icon and its name.
+    pub fn in_front(&self, cx: &App) -> (Glyph, &'static str) {
+        if self.code.read(cx).is_shown() {
+            (Glyph::Code, "Code")
+        } else if self.chatting {
+            (Glyph::MessageSquare, "Chat")
+        } else if self.gitting {
+            (Glyph::GitBranch, "Git")
+        } else if self.terming {
+            (Glyph::Terminal, "Terminal")
+        } else {
+            (Glyph::House, "Home")
+        }
+    }
+
     pub fn picker(&self, view: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
         let front = self.bench.read(cx).project()?.to_path_buf();
         let projects = self.linked(cx);
