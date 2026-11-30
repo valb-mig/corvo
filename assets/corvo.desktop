@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=corvo
+Comment=A small, fast code editor
+Exec=corvo
+Icon=corvo
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=editor;code;
+StartupNotify=true
+StartupWMClass=corvo

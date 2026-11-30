@@ -9,6 +9,15 @@ check: _toolchain
     cargo-clippy clippy -j {{jobs}} --workspace --all-targets -- -D warnings
     cargo test -j {{jobs}} --workspace
 
+# Wayland finds a window's icon by its app_id, corvo, in the desktop entry of the same name.
+install: _toolchain
+    cargo build -j {{jobs}} --release -p corvo
+    install -Dm755 target/release/corvo ~/.local/bin/corvo
+    install -d ~/.local/share/applications
+    sed "s|^Exec=corvo|Exec=$HOME/.local/bin/corvo|" assets/corvo.desktop > ~/.local/share/applications/corvo.desktop
+    install -Dm644 assets/icon/corvo.svg ~/.local/share/icons/hicolor/scalable/apps/corvo.svg
+    for size in 16 24 32 48 64 128 256 512; do install -Dm644 assets/icon/png/corvo-$size.png ~/.local/share/icons/hicolor/${size}x${size}/apps/corvo.png; done
+
 # Cargo never deletes what it built: whatever went two weeks untouched was left behind by dependencies since changed.
 sweep:
     cargo sweep --time 14
