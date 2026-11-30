@@ -12,3 +12,6 @@ serde.workspace = true
 serde_json.workspace = true
 similar.workspace = true
 uuid.workspace = true
+
+[lints]
+workspace = true

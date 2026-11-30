@@ -10,6 +10,11 @@ license = "MIT"
 publish = false
 repository = "https://github.com/valb-mig/corvo"
 
+# What `just check` denies under clippy lives here too, so a bare `cargo clippy` or an editor running it
+# holds the same line. rustc's own warnings stay warnings while working; `just check` denies them.
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
 [workspace.dependencies]
 corvo-agent = { path = "crates/agent" }
 corvo-domain = { path = "crates/domain" }

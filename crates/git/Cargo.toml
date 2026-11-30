@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 corvo-domain.workspace = true
+
+[lints]
+workspace = true
