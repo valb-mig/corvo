@@ -7095,9 +7095,9 @@ dependencies = [
 [[package]]
 name = "tree-sitter-just"
 version = "0.2.0"
+source = "git+https://github.com/casey/tree-sitter-just?rev=7ead8c37b1d55231c677f66862d3cb87411bf115#7ead8c37b1d55231c677f66862d3cb87411bf115"
 dependencies = [
  "cc",
- "tree-sitter",
  "tree-sitter-language",
 ]
 
