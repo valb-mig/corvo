@@ -270,6 +270,14 @@ impl Dock {
                         theme.foreground,
                     )
                 }
+                // Done, but what it left in the background still runs: the agent comes back to it.
+                Some(_) if let Some(step) = chat.background().next() => (
+                    Spinner::new().into_any_element(),
+                    "In the background".to_owned(),
+                    one_line(step.target().unwrap_or(step.title())),
+                    None,
+                    theme.foreground,
+                ),
                 Some(End::Done) => (
                     Icon::new(Glyph::Check)
                         .size(px(12.))

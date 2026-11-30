@@ -311,3 +311,36 @@ fn an_agent_that_reads_no_images_is_told_where_they_are() {
         )
     );
 }
+
+#[test]
+fn a_command_left_in_the_background_ends_after_the_turn_and_the_agent_goes_on() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "background build");
+    assert!(matches!(next(&mut events), Event::Ready { .. }));
+    assert!(matches!(next(&mut events), Event::Text { .. }));
+    let Event::Step { id, patch, .. } = next(&mut events) else {
+        panic!("no step: the client shows no terminals");
+    };
+    let mut step = patch.step(&id);
+    loop {
+        match next(&mut events) {
+            Event::Step { patch, .. } => patch.apply(&mut step),
+            Event::Ended { end: End::Done, .. } => break,
+            other => panic!("not the step nor its end: {other:?}"),
+        }
+    }
+    assert_eq!(step.output(), "Command running in background with ID: b1");
+    assert!(step.in_background());
+
+    let Event::Step { patch, .. } = next(&mut events) else {
+        panic!("no news of the command");
+    };
+    patch.apply(&mut step);
+    assert!(!step.in_background());
+    let Event::Text { text, .. } = next(&mut events) else {
+        panic!("the agent did not go on");
+    };
+    assert_eq!(text, "build done");
+    assert!(matches!(next(&mut events), Event::Idle { chat: 1 }));
+}

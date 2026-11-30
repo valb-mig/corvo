@@ -407,3 +407,66 @@ fn steps_tally_up_by_kind_in_the_order_they_came() {
     assert_eq!(tally(&[&one]), ["Fetched 1 page"]);
     assert!(tally(&[]).is_empty());
 }
+
+#[test]
+fn the_agent_goes_on_by_itself_in_a_reply_of_its_own() {
+    let mut chat = chat();
+    chat.ask("builda", 110);
+    chat.end(End::Done, 120);
+    chat.resume(200);
+    assert!(chat.is_working());
+    assert_eq!(chat.turns(), 1, "the dev wrote nothing");
+    let reply = chat.reply_mut().unwrap();
+    assert!(reply.is_unasked());
+    reply.say("O build terminou.");
+    chat.resume(210);
+    assert_eq!(chat.entries().len(), 3, "one reply comes in at a time");
+    chat.end(End::Done, 230);
+    assert_eq!(chat.last_reply().unwrap().secs(), 30);
+}
+
+#[test]
+fn a_reply_taken_up_with_nothing_to_show_goes() {
+    let mut chat = chat();
+    chat.ask("builda", 110);
+    chat.end(End::Done, 120);
+    chat.resume(200);
+    chat.end(End::Done, 210);
+    assert_eq!(chat.entries().len(), 2);
+    assert!(!chat.last_reply().unwrap().is_unasked());
+}
+
+fn backgrounded(chat: &mut Chat) {
+    chat.ask("builda", 110);
+    let mut step = Step::new("t1", StepKind::Run, "cargo build");
+    step.set_background(true);
+    step.set_status(Status::Running);
+    chat.reply_mut().unwrap().step(step);
+    assert_eq!(chat.background().count(), 0, "it still runs as a step");
+    let step = chat.reply_mut().unwrap().step_mut("t1").unwrap();
+    step.set_status(Status::Done);
+    chat.end(End::Done, 120);
+    assert_eq!(chat.background().count(), 1);
+}
+
+#[test]
+fn a_command_left_in_the_background_is_told_until_it_ends() {
+    let mut chat = chat();
+    backgrounded(&mut chat);
+    assert!(chat.step_mut("t1").unwrap().in_background());
+    chat.step_mut("t1").unwrap().set_background(false);
+    assert_eq!(chat.background().count(), 0);
+}
+
+#[test]
+fn nothing_tells_of_the_background_once_the_agent_is_gone() {
+    let mut chat = chat();
+    backgrounded(&mut chat);
+    chat.forget_background();
+    assert_eq!(chat.background().count(), 0);
+
+    let mut chat = self::chat();
+    backgrounded(&mut chat);
+    chat.settle();
+    assert_eq!(chat.background().count(), 0, "nor once the app closed");
+}

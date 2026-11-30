@@ -718,6 +718,12 @@ impl ChatWindow {
                         }
                         None => None,
                     };
+                    let unasked = reply.is_unasked().then(|| {
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("Went on by itself")
+                    });
                     h_flex()
                         .items_start()
                         .gap_3()
@@ -727,12 +733,33 @@ impl ChatWindow {
                                 .flex_1()
                                 .min_w_0()
                                 .gap_2()
+                                .children(unasked)
                                 .children(parts)
                                 .children(foot),
                         )
                         .into_any_element()
                 }
             });
+        // Once the agent is done, what it left in the background still runs: it comes back to the
+        // chat when that ends.
+        let background = chat.background().count();
+        let waiting = (!working && background > 0).then(|| {
+            h_flex()
+                .gap_3()
+                // Under the words of the replies, past the width of the agent's logo.
+                .child(div().w(px(20.)).flex_shrink_0())
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(Spinner::new())
+                        .child(match background {
+                            1 => "1 command still running in the background".to_owned(),
+                            n => format!("{n} commands still running in the background"),
+                        }),
+                )
+        });
         v_flex()
             .w_full()
             .max_w(px(780.))
@@ -742,6 +769,7 @@ impl ChatWindow {
             .pb(px(168.))
             .gap_5()
             .children(entries)
+            .children(waiting)
     }
 
     // Steps taken one after another, under a line that tells what they did. The group is open
@@ -760,10 +788,10 @@ impl ChatWindow {
     ) -> AnyElement {
         let theme = cx.theme();
         let key = (chat.id(), entry, at);
-        let busy = live
-            && steps
-                .iter()
-                .any(|step| matches!(step.status(), Status::Pending | Status::Running));
+        let busy = steps.iter().any(|step| {
+            step.in_background()
+                || live && matches!(step.status(), Status::Pending | Status::Running)
+        });
         let asking = steps.iter().any(|step| step.ask().is_some());
         let open = self
             .groups
@@ -879,7 +907,9 @@ impl ChatWindow {
             .map(str::to_owned);
         let foldable =
             !step.diffs().is_empty() || !step.output().trim().is_empty() || command.is_some();
-        let running = live && matches!(step.status(), Status::Pending | Status::Running);
+        let background = step.in_background();
+        let running =
+            background || live && matches!(step.status(), Status::Pending | Status::Running);
         let ask = step.ask().cloned();
         let failed = step.status() == Status::Failed;
         let voice = if ask.is_some() { theme.warning } else { muted };
@@ -990,6 +1020,13 @@ impl ChatWindow {
                 div()
                     .text_color(theme.danger)
                     .child("failed")
+                    .into_any_element(),
+            )
+        } else if background {
+            Some(
+                div()
+                    .flex_shrink_0()
+                    .child("in the background")
                     .into_any_element(),
             )
         } else {
@@ -1262,6 +1299,10 @@ fn status(chat: &Chat, cx: &App) -> AnyElement {
                 .child(div().truncate().child(doing))
                 .into_any_element()
         }
+        Some(_) if chat.background().next().is_some() => line
+            .child(Spinner::new())
+            .child(div().truncate().child("Running in the background"))
+            .into_any_element(),
         Some(End::Done) => line
             .child(
                 div()
