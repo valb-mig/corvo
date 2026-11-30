@@ -42,7 +42,7 @@ pub use anatomy::{Anatomy, anatomy};
 pub use arrangement::{Arrangement, Group, Mark};
 pub use atlas::{Atlas, Place, stack};
 pub use chat::{
-    Answer, Ask, Chat, Diff, End, Entry, Message, Part, Reply, Run, Status, Step, StepKind, ago,
+    Answer, Ask, Chat, Diff, Draft, End, Entry, Message, Part, Reply, Run, Status, Step, StepKind, ago,
     image_mime, tally,
 };
 pub use chats::Chats;

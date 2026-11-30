@@ -15,6 +15,23 @@ pub struct Chat {
     entries: Vec<Entry>,
     // The agent's own session, to take the chat back up with it.
     session: Option<String>,
+    // What the dev is writing in it and has not sent.
+    draft: Draft,
+}
+
+// What the dev was writing in a chat and has not sent: going to another chat and back finds it,
+// and so does opening the workspace again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft {
+    pub text: String,
+    // The images attached to it, kept beside the chat as soon as they come.
+    pub images: Vec<PathBuf>,
+}
+
+impl Draft {
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && self.images.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +198,7 @@ impl Chat {
             updated: now,
             entries: Vec::new(),
             session: None,
+            draft: Draft::default(),
         }
     }
 
@@ -207,11 +225,20 @@ impl Chat {
             updated,
             entries,
             session,
+            draft: Draft::default(),
         }
     }
 
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    pub fn draft(&self) -> &Draft {
+        &self.draft
+    }
+
+    pub fn set_draft(&mut self, draft: Draft) {
+        self.draft = draft;
     }
 
     pub fn title(&self) -> &str {

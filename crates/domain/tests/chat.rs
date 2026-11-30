@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use corvo_domain::port::ChatStore;
 use corvo_domain::{
-    Answer, Ask, Chat, Chats, Diff, End, Entry, Message, Pick, Run, Status, Step, StepKind, Uuid,
+    Answer, Ask, Chat, Chats, Diff, Draft, End, Entry, Message, Pick, Run, Status, Step, StepKind, Uuid,
     ago, image_mime, tally,
 };
 
@@ -295,6 +295,20 @@ impl ChatStore for Memory {
     fn keep_image(&self, _: Uuid, id: u64, bytes: &[u8], ext: &str) -> io::Result<PathBuf> {
         Ok(PathBuf::from(format!("/kept/{id}/{}.{ext}", bytes.len())))
     }
+
+    // The draft goes with the chat kept, so the chats come back with theirs.
+    fn save_draft(&self, workspace: Uuid, id: u64, draft: &Draft) -> io::Result<()> {
+        for (ws, chat) in self.0.borrow_mut().iter_mut() {
+            if *ws == workspace && chat.id() == id {
+                chat.set_draft(draft.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_image(&self, _: Uuid, _: u64, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[test]
@@ -484,4 +498,55 @@ fn a_reply_copies_as_its_words_without_its_steps() {
     assert_eq!(reply.text(), "Vou rodar os testes.\n\nPassaram.");
     assert_eq!(chat.step("t2").unwrap().title(), "Read a.rs");
     assert!(chat.step("t3").is_none());
+}
+
+
+#[test]
+fn a_draft_comes_back_with_its_chat() {
+    let store = Memory::default();
+    let mut chats = Chats::load(Uuid::from_u128(3), Box::new(store.clone())).unwrap();
+    let id = chats.create("claude", &PathBuf::from("/p"), 100);
+    chats.active_mut().unwrap().ask("oi", 110);
+    chats.save(id).unwrap();
+    let draft = Draft {
+        text: "and then".to_owned(),
+        images: vec![PathBuf::from("/kept/1/9.png")],
+    };
+
+    chats.set_draft(id, draft.clone()).unwrap();
+
+    let again = Chats::load(Uuid::from_u128(3), Box::new(store)).unwrap();
+    assert_eq!(again.get(id).unwrap().draft(), &draft);
+}
+
+#[test]
+fn a_chat_not_sent_to_keeps_its_draft_only_while_open() {
+    let store = Memory::default();
+    let mut chats = Chats::load(Uuid::from_u128(4), Box::new(store.clone())).unwrap();
+    let id = chats.create("claude", &PathBuf::from("/p"), 100);
+    let draft = Draft {
+        text: "first words".to_owned(),
+        images: Vec::new(),
+    };
+
+    chats.set_draft(id, draft.clone()).unwrap();
+
+    assert_eq!(chats.get(id).unwrap().draft(), &draft);
+    assert!(store.0.borrow().is_empty());
+}
+
+#[test]
+fn a_draft_of_blanks_is_empty() {
+    let blank = Draft {
+        text: "  \n ".to_owned(),
+        images: Vec::new(),
+    };
+    assert!(blank.is_empty());
+    assert!(
+        !Draft {
+            text: String::new(),
+            images: vec![PathBuf::from("/a.png")],
+        }
+        .is_empty()
+    );
 }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::Chat;
+use crate::{Chat, Draft};
 use crate::port::ChatStore;
 
 // The chats of a workspace, and the one picked, which the agent bar writes to. A chat is kept
@@ -124,6 +124,28 @@ impl Chats {
     // it came from.
     pub fn keep_image(&self, id: u64, bytes: &[u8], ext: &str) -> io::Result<PathBuf> {
         self.store.keep_image(self.workspace, id, bytes, ext)
+    }
+
+    // What the dev is writing in a chat. Kept on disk for a chat already written down; a chat
+    // not yet sent to keeps it while the workspace is open.
+    pub fn set_draft(&mut self, id: u64, draft: Draft) -> io::Result<()> {
+        let workspace = self.workspace;
+        let Some(chat) = self.items.iter_mut().find(|chat| chat.id() == id) else {
+            return Ok(());
+        };
+        if *chat.draft() == draft {
+            return Ok(());
+        }
+        chat.set_draft(draft);
+        if chat.turns() == 0 {
+            return Ok(());
+        }
+        self.store.save_draft(workspace, id, chat.draft())
+    }
+
+    // An image kept for a chat that is not wanted any more.
+    pub fn remove_image(&self, id: u64, path: &Path) -> io::Result<()> {
+        self.store.remove_image(self.workspace, id, path)
     }
 
     // Writes a chat down, once it has something in it.

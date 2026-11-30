@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use corvo_domain::{Chat, Choice, End, Message, Pick};
+use corvo_domain::{Chat, Choice, Draft, End, Message, Pick};
 use corvo_ui::agent::AgentLogo;
 use corvo_ui::spinner::Spinner;
 use corvo_ui::{field, notice};
@@ -42,6 +42,12 @@ pub struct Dock {
     field: Entity<TextareaState>,
     // The images going with the next message.
     images: Vec<Attached>,
+    // The chat whose draft the field holds; none for a chat not begun yet.
+    shown: Option<u64>,
+    // The draft of the chat not begun yet, while another one is shown.
+    fresh: (String, Vec<Attached>),
+    // The draft is written down a moment after the last key, not on each.
+    _saving: Option<Task<()>>,
     picker: Entity<Picker>,
     picking: bool,
     chatting: bool,
@@ -66,7 +72,10 @@ impl Dock {
         });
         let subs = vec![
             cx.subscribe_in(&field, window, Self::on_field),
-            cx.observe(&agents, |_, _, cx| cx.notify()),
+            cx.observe_in(&agents, window, |this, _, window, cx| {
+                this.follow(window, cx);
+                cx.notify();
+            }),
         ];
         // The time of a reply at work goes on by the second.
         let tick = cx.spawn(async move |this, cx| {
@@ -82,18 +91,78 @@ impl Dock {
                 }
             }
         });
-        Self {
+        let mut dock = Self {
             agents,
             project,
             field,
             images: Vec::new(),
+            shown: None,
+            fresh: Default::default(),
+            _saving: None,
             picker,
             picking: false,
             chatting: false,
             hint: SharedString::default(),
             _subs: subs,
             _tick: tick,
+        };
+        dock.follow(window, cx);
+        dock
+    }
+
+    // The chat picked changed: what the field holds goes into the draft of the chat left, and
+    // the field takes the draft of the chat picked, its images read back from where they were
+    // kept.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.agents.read(cx).chats().active_id();
+        if active == self.shown {
+            return;
         }
+        self._saving = None;
+        self.keep_draft(cx);
+        self.shown = active;
+        let (text, images) = match active {
+            Some(id) => {
+                let draft = self.agents.read(cx).draft(id).cloned().unwrap_or_default();
+                let images = draft
+                    .images
+                    .iter()
+                    .filter_map(|path| attach::kept(path).ok())
+                    .collect();
+                (draft.text, images)
+            }
+            None => std::mem::take(&mut self.fresh),
+        };
+        self.images = images;
+        self.field
+            .update(cx, |field, cx| field.set_value(text, window, cx));
+    }
+
+    // What the field holds, written into the draft of the chat it belongs to; for a chat not
+    // begun yet, kept aside.
+    fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().to_string();
+        match self.shown {
+            Some(id) => {
+                let images = self.images.iter().filter_map(|image| image.kept.clone());
+                let draft = Draft {
+                    text,
+                    images: images.collect(),
+                };
+                self.agents
+                    .update(cx, |agents, cx| agents.set_draft(id, draft, cx));
+            }
+            None => self.fresh = (text, self.images.clone()),
+        }
+    }
+
+    fn keep_draft_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._saving = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            this.update(cx, |this, cx| this.keep_draft(cx)).ok();
+        }));
     }
 
     pub fn set_chatting(&mut self, chatting: bool, cx: &mut Context<Self>) {
@@ -113,6 +182,9 @@ impl Dock {
         cx: &mut Context<Self>,
     ) {
         let field::Event::PressEnter { .. } = event else {
+            if let field::Event::Change = event {
+                self.keep_draft_soon(window, cx);
+            }
             return;
         };
         let text = self.field.read(cx).value().to_string();
@@ -140,7 +212,18 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Into the draft of a chat begun, an image is kept with the chat at once.
+        let mut images = images;
+        if let Some(id) = self.shown {
+            for image in &mut images {
+                match self.agents.read(cx).keep_image(id, image) {
+                    Ok(path) => image.kept = Some(path),
+                    Err(err) => notice::warn(format!("{}: {err}", image.name), window, cx),
+                }
+            }
+        }
         self.images.extend(images);
+        self.keep_draft_soon(window, cx);
         for why in refused {
             notice::warn(why, window, cx);
         }
@@ -189,7 +272,12 @@ impl Dock {
     }
 
     fn detach(&mut self, id: u64, cx: &mut Context<Self>) {
+        let gone = self.images.iter().find(|image| image.id == id);
+        if let (Some(chat), Some(path)) = (self.shown, gone.and_then(|image| image.kept.clone())) {
+            self.agents.read(cx).remove_image(chat, &path);
+        }
         self.images.retain(|image| image.id != id);
+        self.keep_draft(cx);
         cx.notify();
     }
 
@@ -491,7 +579,14 @@ impl Render for Dock {
             .items_end()
             .gap_1()
             .child(picker)
-            .child(div().w(px(1.)).h(px(20.)).mx_1().mb(px(7.)).bg(theme.border))
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(20.))
+                    .mx_1()
+                    .mb(px(7.))
+                    .bg(theme.border),
+            )
             .child(div().flex_1().min_w_0().child(field))
             .child(clip)
             .children(stop)

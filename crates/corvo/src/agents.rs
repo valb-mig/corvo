@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use corvo_agent::{Event, Hub, Patch};
 
 use crate::attach::Attached;
 use corvo_domain::port::OptionStore;
-use corvo_domain::{Chat, Chats, End, Message, Options, Reply};
+use corvo_domain::{Chat, Chats, Draft, End, Message, Options, Reply};
 use gpui_kit::{Context, EventEmitter};
 
 // Something the dev should hear about, outside any chat.
@@ -78,6 +78,27 @@ impl Agents {
     // The agent the bar shows: the picked chat's, or the one a new chat starts with.
     pub fn agent(&self) -> &str {
         self.chats.active().map_or(&self.agent, Chat::agent)
+    }
+
+    // What the dev was writing in a chat.
+    pub fn draft(&self, id: u64) -> Option<&Draft> {
+        self.chats.get(id).map(Chat::draft)
+    }
+
+    pub fn set_draft(&mut self, id: u64, draft: Draft, cx: &mut Context<Self>) {
+        if let Err(err) = self.chats.set_draft(id, draft) {
+            cx.emit(Note::Notice(format!("The draft was not kept: {err}")));
+        }
+    }
+
+    // An image attached to the draft of a chat, kept with it at once; where it is.
+    pub fn keep_image(&self, id: u64, image: &Attached) -> std::io::Result<PathBuf> {
+        self.chats.keep_image(id, &image.bytes, image.ext)
+    }
+
+    // An image taken out of a draft.
+    pub fn remove_image(&self, id: u64, path: &Path) {
+        self.chats.remove_image(id, path).ok();
     }
 
     pub fn agent_name(&self, id: &str) -> String {
@@ -170,6 +191,11 @@ impl Agents {
         };
         let mut kept = Vec::new();
         for image in images {
+            // An image of the draft was kept already.
+            if let Some(path) = &image.kept {
+                kept.push(path.clone());
+                continue;
+            }
             match self.chats.keep_image(id, &image.bytes, image.ext) {
                 Ok(path) => kept.push(path),
                 Err(err) => {
@@ -179,6 +205,8 @@ impl Agents {
             }
         }
         let message = Message::new(text, kept);
+        // Sent, the draft is done with.
+        self.set_draft(id, Draft::default(), cx);
         let Some(chat) = self.chats.active_mut() else {
             return false;
         };

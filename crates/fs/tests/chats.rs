@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use corvo_domain::port::ChatStore;
-use corvo_domain::{Answer, Ask, Chat, Diff, End, Status, Step, StepKind, Uuid};
+use corvo_domain::{Answer, Ask, Chat, Diff, Draft, End, Status, Step, StepKind, Uuid};
 use corvo_fs::JsonChats;
 
 const SPACE: Uuid = Uuid::from_u128(1);
@@ -166,4 +166,61 @@ fn a_reply_the_agent_took_up_on_its_own_is_kept_as_such() {
     let back = store.load(SPACE).unwrap().remove(0);
     assert!(back.last_reply().unwrap().is_unasked());
     assert_eq!(back, chat);
+}
+
+#[test]
+fn a_draft_is_kept_beside_its_chat_and_comes_back_with_it() {
+    let dir = scratch("draft");
+    let store = JsonChats::new(dir.clone());
+    store.save(SPACE, &chat()).unwrap();
+    let draft = Draft {
+        text: "e depois?".to_owned(),
+        images: vec![dir.join("x.png")],
+    };
+
+    store.save_draft(SPACE, 3, &draft).unwrap();
+
+    let chats = store.load(SPACE).unwrap();
+    assert_eq!(chats.len(), 1, "the draft is not read as a chat");
+    assert_eq!(store.count(SPACE).unwrap(), 1, "nor counted as one");
+    assert_eq!(chats[0].draft(), &draft);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_empty_draft_and_a_removed_chat_take_the_draft_file_away() {
+    let dir = scratch("draft-gone");
+    let store = JsonChats::new(dir.clone());
+    store.save(SPACE, &chat()).unwrap();
+    let words = Draft {
+        text: "oi".to_owned(),
+        images: Vec::new(),
+    };
+    let file = dir.join(SPACE.to_string()).join("3.draft.json");
+
+    store.save_draft(SPACE, 3, &words).unwrap();
+    assert!(file.exists());
+    store.save_draft(SPACE, 3, &Draft::default()).unwrap();
+    assert!(!file.exists());
+
+    store.save_draft(SPACE, 3, &words).unwrap();
+    store.remove(SPACE, 3).unwrap();
+    assert!(!file.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn only_an_image_kept_for_the_chat_is_removed() {
+    let dir = scratch("draft-image");
+    let store = JsonChats::new(dir.clone());
+    let kept = store.keep_image(SPACE, 3, b"png", "png").unwrap();
+    let elsewhere = dir.join("mine.png");
+    fs::write(&elsewhere, b"png").unwrap();
+
+    store.remove_image(SPACE, 3, &elsewhere).unwrap();
+    store.remove_image(SPACE, 3, &kept).unwrap();
+
+    assert!(elsewhere.exists(), "a file outside the chat's folder stays");
+    assert!(!kept.exists());
+    let _ = fs::remove_dir_all(&dir);
 }
