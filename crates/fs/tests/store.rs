@@ -128,3 +128,35 @@ fn a_numbered_workspace_gets_a_uuid_that_holds() {
     assert_eq!(first[0].id(), again[0].id());
     fs::remove_dir_all(dir).unwrap();
 }
+
+// Two corvos over one file: each change is made to what the other saved, not undone by it.
+#[test]
+fn two_corvos_keep_each_others_changes() {
+    let dir = scratch("two");
+    let path = dir.join("workspaces.json");
+    let mut one = corvo_domain::Workspaces::load(Box::new(JsonStore::new(&path))).unwrap();
+    let mut two = corvo_domain::Workspaces::load(Box::new(JsonStore::new(&path))).unwrap();
+
+    let a = one.add("a").unwrap();
+    let b = two.add("b").unwrap();
+    one.link(a, Path::new("/p")).unwrap();
+    two.rename(b, "bee").unwrap();
+
+    let kept = JsonStore::new(&path).load().unwrap();
+    let names: Vec<&str> = kept.items.iter().map(Workspace::name).collect();
+    assert_eq!(names, ["a", "bee"]);
+    assert_eq!(kept.items[0].projects(), [PathBuf::from("/p")]);
+    assert_eq!(two.items().len(), 2, "a change reads the list again");
+}
+
+#[test]
+fn update_writes_nothing_when_nothing_changed() {
+    let dir = scratch("untouched");
+    let path = dir.join("workspaces.json");
+    let store = JsonStore::new(&path);
+
+    let saved = store.update(&mut |_| false).unwrap();
+
+    assert_eq!(saved, Saved::default());
+    assert!(!path.exists());
+}

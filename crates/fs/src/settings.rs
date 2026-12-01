@@ -53,8 +53,6 @@ impl SettingStore for JsonSettings {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(tmp, &self.path)
+        crate::store::replace(&self.path, text.as_bytes())
     }
 }
