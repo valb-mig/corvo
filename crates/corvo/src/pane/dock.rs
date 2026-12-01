@@ -314,12 +314,16 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field::Event::PressEnter { secondary, .. } = event else {
+        let field::Event::PressEnter { secondary, shift } = event else {
             if let field::Event::Change = event {
                 self.keep_draft_soon(window, cx);
             }
             return;
         };
+        // Shift+Enter has broken the line already; it sends nothing.
+        if *shift && !*secondary {
+            return;
+        }
         let now = *secondary;
         let text = self.field.read(cx).value().to_string();
         if text.trim().is_empty() && self.images.is_empty() {
