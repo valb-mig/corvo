@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use corvo_domain::port::{Saved, Store};
 use corvo_domain::{Arrangement, Group, Mark, Node, Uuid, Workspace};
@@ -269,8 +269,30 @@ impl Store for JsonStore {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(tmp, &self.path)
+        replace(&self.path, text.as_bytes())
     }
+
+    // Under a lock on a file beside the list, which every corvo takes before reading the list to
+    // change it: the second one waits, then reads what the first saved.
+    fn update(&self, change: &mut dyn FnMut(&mut Saved) -> bool) -> io::Result<Saved> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let lock = std::fs::File::create(self.path.with_extension("json.lock"))?;
+        lock.lock()?;
+        let mut saved = self.load()?;
+        if change(&mut saved) {
+            self.save(&saved.items, saved.last)?;
+        }
+        Ok(saved)
+    }
+}
+
+// Writes a file whole or not at all: to a file of its own beside it, then moved over it. The one
+// beside it is named for the process, so two corvos saving at once don't write into the same one.
+pub(crate) fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(tmp, path)
 }

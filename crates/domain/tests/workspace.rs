@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -10,6 +10,7 @@ use corvo_domain::{Arrangement, Uuid, Workspace, Workspaces, owner};
 struct Memory {
     saved: Rc<RefCell<Vec<Workspace>>>,
     last: Rc<RefCell<Option<Uuid>>>,
+    saves: Rc<Cell<usize>>,
 }
 
 impl Store for Memory {
@@ -23,6 +24,7 @@ impl Store for Memory {
     fn save(&self, items: &[Workspace], last: Option<Uuid>) -> io::Result<()> {
         *self.saved.borrow_mut() = items.to_vec();
         *self.last.borrow_mut() = last;
+        self.saves.set(self.saves.get() + 1);
         Ok(())
     }
 }
@@ -98,10 +100,10 @@ fn arranging_saves_only_what_changed() {
     home.nudges.insert("/p".to_owned(), (1., 2.));
 
     spaces.arrange(id, home.clone()).unwrap();
-    store.saved.borrow_mut().clear();
+    let saves = store.saves.get();
     spaces.arrange(id, home.clone()).unwrap();
 
-    assert!(store.saved.borrow().is_empty());
+    assert_eq!(store.saves.get(), saves);
     assert_eq!(spaces.get(id).unwrap().home(), &home);
 }
 
@@ -210,4 +212,40 @@ fn focus_isolates_only_a_linked_project() {
 
     spaces.focus(id, Some(Path::new("/elsewhere"))).unwrap();
     assert_eq!(spaces.get(id).unwrap().home().root, None);
+}
+
+// Another corvo saves the list too: a change is made to what it saved, not to what this one read.
+#[test]
+fn changes_land_on_what_another_saved_since() {
+    let store = Memory::default();
+    let mut one = Workspaces::load(Box::new(store.clone())).unwrap();
+    let mut two = Workspaces::load(Box::new(store.clone())).unwrap();
+
+    let a = one.add("a").unwrap();
+    let b = two.add("b").unwrap();
+    one.remove(a).unwrap();
+    two.pick(b).unwrap();
+
+    let names: Vec<String> = store
+        .saved
+        .borrow()
+        .iter()
+        .map(|space| space.name().to_owned())
+        .collect();
+    assert_eq!(names, ["b"]);
+    assert_eq!(*store.last.borrow(), Some(b));
+    assert_eq!(one.items().len(), 1);
+}
+
+#[test]
+fn refresh_reads_what_another_saved() {
+    let store = Memory::default();
+    let mut one = Workspaces::load(Box::new(store.clone())).unwrap();
+    let mut two = Workspaces::load(Box::new(store.clone())).unwrap();
+
+    two.add("b").unwrap();
+    assert!(one.items().is_empty());
+    one.refresh().unwrap();
+
+    assert_eq!(one.items().len(), 1);
 }

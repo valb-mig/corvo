@@ -127,8 +127,10 @@ impl Home {
                         },
                     ))
                     .child(Button::ghost("remove-workspace").label("Remove").on_click(
-                        move |_, _, cx| {
-                            remover.update(cx, |home, cx| home.ask_remove(id, cx)).ok();
+                        move |_, window, cx| {
+                            remover
+                                .update(cx, |home, cx| home.ask_remove(id, window, cx))
+                                .ok();
                         },
                     ))
                     .child(Button::primary("open-workspace").label("Open ↵").on_click(

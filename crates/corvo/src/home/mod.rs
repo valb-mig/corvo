@@ -2,10 +2,11 @@ mod detail;
 mod facts;
 mod list;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use corvo_domain::{Uuid, Workspaces};
-use corvo_fs::JsonChats;
+use corvo_fs::{Claims, JsonChats};
 use corvo_ui::keys::{
     Dismiss, NewWorkspace, OpenPicked, PickNext, PickPrevious, RemovePicked, RenamePicked,
     WORKSPACES,
@@ -35,6 +36,9 @@ pub struct Home {
     renaming: Option<(Uuid, Entity<field::State>, Subscription)>,
     // The workspace asked about being removed, and how many chats would go with it.
     removing: Option<(Uuid, usize)>,
+    // The workspaces another corvo has open, looked at again each time the window comes to the
+    // front.
+    elsewhere: HashSet<Uuid>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -52,6 +56,11 @@ impl Home {
         let subs = vec![
             cx.subscribe_in(&name, window, Self::on_name),
             cx.observe(&facts, |_, _, cx| cx.notify()),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.refresh(window, cx);
+                }
+            }),
         ];
         let (picked, projects, empty) = {
             let spaces = spaces.read(cx);
@@ -73,6 +82,7 @@ impl Home {
         } else {
             focus.focus(window, cx);
         }
+        let elsewhere = held(spaces.read(cx));
         let home = Self {
             spaces,
             facts,
@@ -80,6 +90,7 @@ impl Home {
             name,
             renaming: None,
             removing: None,
+            elsewhere,
             focus,
             _subs: subs,
         };
@@ -97,6 +108,44 @@ impl Home {
         if matches!(event, field::Event::PressEnter { .. }) {
             self.add(window, cx);
         }
+    }
+
+    // The list as other corvos left it, and which workspaces they have open.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(err) = self.spaces.update(cx, |spaces, _| spaces.refresh()) {
+            notice::error(err.to_string(), window, cx);
+        }
+        let spaces = self.spaces.read(cx);
+        if self.picked.is_some_and(|id| spaces.get(id).is_none()) {
+            self.picked = spaces.items().first().map(|space| space.id());
+            self.removing = None;
+            self.renaming = None;
+        }
+        self.elsewhere = held(spaces);
+        cx.notify();
+    }
+
+    // Whether another corvo has the workspace open, told in a notice when it has. While this
+    // window shows the list, it holds no workspace itself.
+    fn open_elsewhere(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let open = Claims::config().is_ok_and(|claims| claims.held(id));
+        let changed = if open {
+            self.elsewhere.insert(id)
+        } else {
+            self.elsewhere.remove(&id)
+        };
+        if changed {
+            cx.notify();
+        }
+        if open {
+            let name = self
+                .spaces
+                .read(cx)
+                .get(id)
+                .map(|space| space.name().to_owned());
+            notice::warn(elsewhere(&name.unwrap_or_default()), window, cx);
+        }
+        open
     }
 
     fn projects(&self, id: Uuid, cx: &Context<Self>) -> Vec<PathBuf> {
@@ -160,6 +209,9 @@ impl Home {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.open_elsewhere(id, window, cx) {
+            return;
+        }
         let focused = match alone {
             Some(project) => self
                 .spaces
@@ -189,8 +241,12 @@ impl Home {
         cx.notify();
     }
 
-    // Asks first, telling how many chats would go with it.
-    fn ask_remove(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    // Asks first, telling how many chats would go with it. One another corvo has open stays: its
+    // chats are being written there.
+    fn ask_remove(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_elsewhere(id, window, cx) {
+            return;
+        }
         let chats = JsonChats::config()
             .and_then(|chats| chats.count(id))
             .unwrap_or(0);
@@ -382,7 +438,7 @@ impl Render for Home {
                 if this.listening(window)
                     && let Some(id) = this.picked
                 {
-                    this.ask_remove(id, cx);
+                    this.ask_remove(id, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &RenamePicked, window, cx| {
@@ -402,6 +458,24 @@ impl Render for Home {
             .child(side)
             .child(detail)
     }
+}
+
+// The workspaces some corvo has open.
+fn held(spaces: &Workspaces) -> HashSet<Uuid> {
+    let Ok(claims) = Claims::config() else {
+        return HashSet::new();
+    };
+    spaces
+        .items()
+        .iter()
+        .map(|space| space.id())
+        .filter(|id| claims.held(*id))
+        .collect()
+}
+
+// What is told when a workspace is open in another corvo.
+pub(crate) fn elsewhere(name: &str) -> String {
+    format!("{name} is open in another corvo window; close it there to open it here")
 }
 
 // A path with the home folder as `~`.
