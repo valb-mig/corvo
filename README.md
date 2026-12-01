@@ -108,6 +108,11 @@ just install
 Builds a release binary into `~/.local/bin/corvo`, plus the icon and a desktop entry, so the
 launcher and Wayland find it by its app id.
 
+Opened from a launcher or a dock, with no terminal, corvo takes the environment of your login
+shell (`$SHELL -l -i`), so it finds the agents, language servers and tools that your shell's files
+put on `PATH`, as a terminal does. Set `CORVO_NO_SHELL_ENV=1` to keep the environment it was
+started with.
+
 ### Language servers
 
 Optional. corvo lists the ones it can't find under an alert, each with a way to install it.

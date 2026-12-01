@@ -4,6 +4,7 @@ mod attach;
 mod fonts;
 mod frame;
 mod home;
+mod login;
 mod palette;
 mod pane;
 mod repos;
@@ -21,6 +22,7 @@ use gpui_kit::{
 use frame::Frame;
 
 fn main() -> anyhow::Result<()> {
+    login::adopt();
     fonts::set();
     display()?;
     let spaces = Workspaces::load(Box::new(JsonStore::config()?))?;
