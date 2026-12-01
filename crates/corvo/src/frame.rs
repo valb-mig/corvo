@@ -1,5 +1,8 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use corvo_domain::{Doc, Uuid, Workbench, Workspaces};
-use corvo_fs::LocalFs;
+use corvo_fs::{Claim, Claims, LocalFs};
 use corvo_syntax::TreeSitter;
 use corvo_ui::notice;
 use corvo_ui::titlebar::TitleBar;
@@ -25,6 +28,9 @@ pub struct Frame {
     // What the list of workspaces read of the projects, kept for when it comes back.
     facts: Entity<Facts>,
     stage: Stage,
+    claims: Claims,
+    // The workspace open here, held so no other corvo opens it meanwhile.
+    claim: Option<Claim>,
     _subs: Vec<Subscription>,
 }
 
@@ -34,10 +40,14 @@ impl Frame {
         let facts = cx.new(|_| Facts::new());
         let home = cx.new(|cx| Home::new(spaces.clone(), facts.clone(), window, cx));
         let subs = vec![cx.subscribe_in(&home, window, Self::on_home)];
+        let claims = Claims::config()
+            .unwrap_or_else(|_| Claims::new(std::env::temp_dir().join("corvo-locks")));
         Self {
             spaces,
             facts,
             stage: Stage::Home(home),
+            claims,
+            claim: None,
             _subs: subs,
         }
     }
@@ -68,11 +78,39 @@ impl Frame {
     }
 
     fn enter(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(claim) = self.claim(id, window, cx) {
+            self.open(id, claim, window, cx);
+        }
+    }
+
+    // The workspace held for this corvo, or a notice that another corvo has it open.
+    fn claim(&self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) -> Option<Claim> {
+        match self.claims.claim(id) {
+            Ok(Some(claim)) => Some(claim),
+            Ok(None) => {
+                let name = self
+                    .spaces
+                    .read(cx)
+                    .get(id)
+                    .map(|space| space.name().to_owned())
+                    .unwrap_or_default();
+                notice::warn(home::elsewhere(&name), window, cx);
+                None
+            }
+            Err(err) => {
+                notice::error(format!("workspace lock: {err}"), window, cx);
+                None
+            }
+        }
+    }
+
+    fn open(&mut self, id: Uuid, claim: Claim, window: &mut Window, cx: &mut Context<Self>) {
         let spaces = self.spaces.clone();
         let bench = Workbench::new(Box::new(LocalFs), Box::new(TreeSitter));
         let shell = cx.new(|cx| Shell::new(spaces, id, bench, window, cx));
         self._subs = vec![cx.subscribe_in(&shell, window, Self::on_shell)];
         self.stage = Stage::Shell { id, shell };
+        self.claim = Some(claim);
         cx.notify();
     }
 
@@ -80,21 +118,36 @@ impl Frame {
         self.leave(Self::home, window, cx);
     }
 
-    // Leaves the workspace for another one, which opens as the list opens it.
+    // Leaves the workspace for another one, which opens as the list opens it. One another corvo
+    // has open is not left for: this one stays.
     fn switch(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.stage, Stage::Shell { id: now, .. } if *now == id) {
             return;
         }
+        let Some(claim) = self.claim(id, window, cx) else {
+            return;
+        };
+        // Let go if leaving is refused or called off.
+        let claim = Rc::new(Cell::new(Some(claim)));
         let then = move |frame: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let Some(claim) = claim.take() else {
+                return;
+            };
             if let Err(err) = frame.spaces.update(cx, |spaces, _| spaces.pick(id)) {
                 notice::error(err.to_string(), window, cx);
             }
-            frame.enter(id, window, cx);
+            frame.open(id, claim, window, cx);
         };
         self.leave(then, window, cx);
     }
 
+    // The list of workspaces, read again for what other corvos changed in it while this one was
+    // in a workspace.
     fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.claim = None;
+        if let Err(err) = self.spaces.update(cx, |spaces, _| spaces.refresh()) {
+            notice::error(err.to_string(), window, cx);
+        }
         let home = cx.new(|cx| Home::new(self.spaces.clone(), self.facts.clone(), window, cx));
         self._subs = vec![cx.subscribe_in(&home, window, Self::on_home)];
         self.stage = Stage::Home(home);

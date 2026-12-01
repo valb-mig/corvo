@@ -50,10 +50,13 @@ impl Home {
                 .into_iter()
                 .take(3)
                 .map(|share| LanguageIcon::new(share.name()).size(px(13.)));
-            let projects = match space.projects().len() {
+            let mut projects = match space.projects().len() {
                 0 => "no projects".to_owned(),
                 n => count(n, "project", "projects"),
             };
+            if self.elsewhere.contains(&id) {
+                projects.push_str(" · open in another window");
+            }
             let view = cx.entity().downgrade();
             items = items.child(
                 h_flex()

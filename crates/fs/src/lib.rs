@@ -1,4 +1,5 @@
 mod chats;
+mod claim;
 mod ignored;
 mod options;
 mod search;
@@ -14,6 +15,7 @@ use corvo_domain::port::Fs;
 use ignore::WalkBuilder;
 
 pub use chats::JsonChats;
+pub use claim::{Claim, Claims};
 pub use options::JsonOptions;
 pub use search::search;
 pub use settings::JsonSettings;
