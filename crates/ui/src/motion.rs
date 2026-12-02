@@ -122,6 +122,11 @@ impl<K: Eq + Hash + Clone> Glides<K> {
         (glide.from, glide.alpha)
     }
 
+    // Nothing is on its way: placed again where they were sent, the cards show just there.
+    pub fn is_still(&self) -> bool {
+        self.seen && self.glides.is_empty()
+    }
+
     // Ends the frame: a card not placed in it is gone. True while a card is still on its way.
     pub fn settle(&mut self, now: Instant) -> bool {
         self.aims = mem::take(&mut self.next);

@@ -193,3 +193,19 @@ fn a_pan_zooms_by_even_ratios_and_slides_the_middle_straight() {
     assert!(close(sight.center.0, 100. * t));
     assert!(close(sight.center.1, 50. * t));
 }
+
+#[test]
+fn glides_are_still_once_a_frame_left_nothing_on_its_way() {
+    let mut glides = Glides::default();
+    let start = Instant::now();
+    assert!(!glides.is_still());
+
+    frame(&mut glides, &[("a", A, None)], start);
+    assert!(glides.is_still());
+
+    frame(&mut glides, &[("a", B, None)], start);
+    assert!(!glides.is_still());
+
+    frame(&mut glides, &[("a", B, None)], start + TIME);
+    assert!(glides.is_still());
+}
