@@ -154,8 +154,9 @@ impl Shell {
         // session.
         let start = project(cx);
         agents.read(cx).warm(&start);
-        let dock = cx.new(|cx| Dock::new(agents.clone(), project.clone(), window, cx));
         let chats = cx.new(|cx| ChatWindow::new(agents.clone(), project.clone(), name.into(), cx));
+        let dock =
+            cx.new(|cx| Dock::new(agents.clone(), project.clone(), chats.clone(), window, cx));
         let terminals = cx.new(|cx| Terminals::new(project, cx));
         let scripts = cx.new(|_| Scripts::default());
         let palette = cx.new(|cx| CommandState::new(window, cx));

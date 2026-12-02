@@ -12,6 +12,7 @@ use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Axis, Context, Entity, EventEmitter, ExternalPaths,
@@ -21,6 +22,7 @@ use gpui_kit::{
 
 use crate::agents::{Agents, Note, now};
 use crate::attach::{self, Attached};
+use crate::pane::chats::ChatWindow;
 
 // The folder a new chat works in: the project in focus.
 pub type Project = Rc<dyn Fn(&App) -> PathBuf>;
@@ -52,6 +54,8 @@ pub struct Dock {
     picker: Entity<Picker>,
     picking: bool,
     chatting: bool,
+    // The chat window, which tells whether the dev scrolled up from the end of the conversation.
+    chats: Entity<ChatWindow>,
     hint: SharedString,
     _subs: Vec<Subscription>,
     _tick: Task<()>,
@@ -63,6 +67,7 @@ impl Dock {
     pub fn new(
         agents: Entity<Agents>,
         project: Project,
+        chats: Entity<ChatWindow>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -104,6 +109,7 @@ impl Dock {
             picker,
             picking: false,
             chatting: false,
+            chats,
             hint: SharedString::default(),
             _subs: subs,
             _tick: tick,
@@ -770,6 +776,34 @@ impl Render for Dock {
             .child(writing)
             .child(tools);
 
+        // Over the bar while the dev reads up the conversation, a button back to its end.
+        // It stands on the text like the bar does: its ground, border and shadow.
+        let latest = (self.chatting && self.chats.read(cx).is_behind()).then(|| {
+            let chats = self.chats.clone();
+            let (hover, fg) = (theme.list_hover, theme.foreground);
+            h_flex().justify_center().pb(px(10.)).child(
+                div()
+                    .id("latest")
+                    .occlude()
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.popover)
+                    .shadow_md()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .tooltip(|window, cx| Tooltip::new("Back to the end").build(window, cx))
+                    .child(Icon::new(Glyph::ArrowDown).size(px(16.)).text_color(fg))
+                    .on_click(move |_, _, cx| {
+                        chats.update(cx, |chats, cx| chats.hold_at_end(cx));
+                    }),
+            )
+        });
+
         div()
             .absolute()
             .left_0()
@@ -777,7 +811,7 @@ impl Render for Dock {
             .bottom(px(20.))
             .flex()
             .justify_center()
-            .child(v_flex().w(px(WIDTH)).child(bar))
+            .child(v_flex().w(px(WIDTH)).children(latest).child(bar))
     }
 }
 

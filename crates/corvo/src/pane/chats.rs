@@ -119,6 +119,20 @@ impl ChatWindow {
         self.thread.set_follow_mode(FollowMode::Tail);
     }
 
+    // The dev scrolled up from the end: what comes in doesn't move the conversation, and a button
+    // over the agent bar takes it back to the end.
+    pub fn is_behind(&self) -> bool {
+        self.rows > 0
+            && !self.thread.is_following_tail()
+            && self.thread.is_scrolled_to_end() != Some(true)
+    }
+
+    // Back to the end, held there again.
+    pub fn hold_at_end(&mut self, cx: &mut Context<Self>) {
+        self.to_end();
+        cx.notify();
+    }
+
     // The rows of the conversation as the chat in front has them: another chat starts over from
     // its end; entries that came in are added, the foot after them measured again. A message the
     // dev sent holds the conversation at its end again, to see what comes of it.
