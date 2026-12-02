@@ -107,19 +107,35 @@ impl ChatWindow {
         }
     }
 
-    // Opened again: the picked chat shows from its end.
+    // Opened again: the chat stands as it was left, at its end while held there, or where the dev
+    // scrolled up to.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
-        self.to_end();
         cx.notify();
     }
 
-    // The conversation shows its end and follows what comes in, until the dev scrolls up to read.
+    // The conversation is held at its end, following what comes in, until the dev scrolls up to
+    // read; it stays where it was left from then on, the window closed and opened again too.
     fn to_end(&self) {
         self.thread.set_follow_mode(FollowMode::Tail);
     }
 
+    // The dev scrolled up from the end: what comes in doesn't move the conversation, and a button
+    // over the agent bar takes it back to the end.
+    pub fn is_behind(&self) -> bool {
+        self.rows > 0
+            && !self.thread.is_following_tail()
+            && self.thread.is_scrolled_to_end() != Some(true)
+    }
+
+    // Back to the end, held there again.
+    pub fn hold_at_end(&mut self, cx: &mut Context<Self>) {
+        self.to_end();
+        cx.notify();
+    }
+
     // The rows of the conversation as the chat in front has them: another chat starts over from
-    // its end; entries that came in are added, the foot after them measured again.
+    // its end; entries that came in are added, the foot after them measured again. A message the
+    // dev sent holds the conversation at its end again, to see what comes of it.
     fn sync(&mut self, cx: &App) {
         let chat = self.agents.read(cx).active();
         let id = chat.map(Chat::id);
@@ -134,6 +150,15 @@ impl ChatWindow {
             match self.rows.checked_sub(1) {
                 Some(foot) => self.thread.splice(foot..self.rows, rows - foot),
                 None => self.thread.splice(0..0, rows),
+            }
+            let came = self.rows.saturating_sub(1);
+            let sent = chat.is_some_and(|chat| {
+                chat.entries()[came..]
+                    .iter()
+                    .any(|entry| matches!(entry, Entry::You(_)))
+            });
+            if sent {
+                self.to_end();
             }
         }
         self.rows = rows;
