@@ -302,3 +302,20 @@ fn the_arrangement_keeps_symbols_by_their_trail() {
     );
     assert_eq!(kept.nudges["/p/src"], (5., 5.));
 }
+
+#[test]
+fn the_version_counts_changes_and_not_reads() {
+    let mut atlas = atlas();
+    let before = atlas.version();
+
+    atlas.is_open(Path::new("/p/src"));
+    atlas.children(Path::new("/p"));
+    assert_eq!(atlas.version(), before);
+
+    atlas.open(Node::dir("/p/src"));
+    let opened = atlas.version();
+    assert!(opened > before);
+
+    atlas.nudge("/p/src", (10., 0.));
+    assert!(atlas.version() > opened);
+}
