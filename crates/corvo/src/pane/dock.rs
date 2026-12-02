@@ -314,12 +314,16 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field::Event::PressEnter { secondary, .. } = event else {
+        let field::Event::PressEnter { secondary, shift } = event else {
             if let field::Event::Change = event {
                 self.keep_draft_soon(window, cx);
             }
             return;
         };
+        // Shift+Enter has broken the line already; it sends nothing.
+        if *shift && !*secondary {
+            return;
+        }
         let now = *secondary;
         let text = self.field.read(cx).value().to_string();
         if text.trim().is_empty() && self.images.is_empty() {
@@ -578,6 +582,8 @@ impl Dock {
         )
     }
 
+    // Only the agent's logo, so the field keeps the bar's width; its model, effort and mode are
+    // told on hover and in the picker. A mode that goes on without asking still shows, in amber.
     fn agent_button(&self, agents: &Agents, cx: &App) -> Button {
         let theme = cx.theme();
         let agent = agents.agent().to_owned();
@@ -595,17 +601,23 @@ impl Dock {
             .and_then(|options| options.mode.as_ref())
             .and_then(Choice::current)
             .cloned();
+        let told = [
+            Some(model),
+            effort,
+            mode.as_ref().map(|mode| mode.name.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         let content = h_flex()
-            .gap_2()
+            .gap_1()
             .child(AgentLogo::new(agent))
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(model))
-            .children(effort.map(|effort| {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(effort)
+            .children(mode.filter(Pick::is_risky).map(|mode| {
+                Icon::new(mode_glyph(&mode))
+                    .size(px(12.))
+                    .text_color(theme.warning)
             }))
-            .children(mode.map(|mode| pill(&mode, cx)))
             .child(
                 Icon::new(Glyph::ChevronUp)
                     .size(px(12.))
@@ -615,6 +627,7 @@ impl Dock {
             .ghost()
             .small()
             .selected(self.picking)
+            .tooltip(told)
             .child(content)
     }
 }
@@ -1079,29 +1092,6 @@ fn modes(choice: &Choice, agents: &Entity<Agents>, cx: &App) -> impl IntoElement
             )
     });
     v_flex().gap_0p5().children(rows)
-}
-
-// The mode on the agent button, amber when it goes on without asking.
-fn pill(mode: &Pick, cx: &App) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    let risky = mode.is_risky();
-    h_flex()
-        .gap_1()
-        .h(px(18.))
-        .px(px(6.))
-        .rounded(px(4.))
-        .text_xs()
-        .when(risky, |pill| {
-            pill.text_color(theme.warning)
-                .bg(theme.warning.opacity(0.12))
-        })
-        .when(!risky, |pill| {
-            pill.text_color(theme.muted_foreground)
-                .border_1()
-                .border_color(theme.border)
-        })
-        .child(Icon::new(mode_glyph(mode)).size(px(10.)))
-        .child(mode.name.clone())
 }
 
 fn mode_glyph(mode: &Pick) -> Glyph {
