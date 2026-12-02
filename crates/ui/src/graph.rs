@@ -59,13 +59,15 @@ const TURN: f32 = 48.;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type Turn = Rc<dyn Fn(i32, &mut Window, &mut App)>;
-type Draw = Box<dyn Fn(Pixels) -> AnyElement>;
+type Draw = Rc<dyn Fn(Pixels) -> AnyElement>;
+type Build = Rc<dyn Fn() -> AnyElement>;
 type Keys = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App)>;
 type Moves = Rc<dyn Fn(Vec<(SharedString, (f32, f32))>, &mut Window, &mut App)>;
 
 // A box in graph space: left, top, width and height.
 pub type Rect = (f32, f32, f32, f32);
 
+#[derive(Clone)]
 pub struct Card {
     id: SharedString,
     icon: Option<Draw>,
@@ -87,6 +89,7 @@ pub struct Card {
 }
 
 // What a folder's card shows besides a file's: how big it is, and where.
+#[derive(Clone)]
 struct Folder {
     size: Option<SharedString>,
     path: SharedString,
@@ -102,6 +105,7 @@ enum Form {
     Chip,
 }
 
+#[derive(Clone)]
 struct Under {
     label: SharedString,
     run: Handler,
@@ -149,8 +153,9 @@ impl Submenu {
     }
 }
 
+#[derive(Clone)]
 struct Drop {
-    element: AnyElement,
+    element: Build,
     width: f32,
     height: f32,
 }
@@ -182,7 +187,7 @@ impl Card {
 
     // The icon, drawn at the size the zoom asks for.
     pub fn icon<E: IntoElement>(mut self, draw: impl Fn(Pixels) -> E + 'static) -> Self {
-        self.icon = Some(Box::new(move |size| draw(size).into_any_element()));
+        self.icon = Some(Rc::new(move |size| draw(size).into_any_element()));
         self
     }
 
@@ -272,11 +277,16 @@ impl Card {
         self
     }
 
-    // A panel under the header, of the given size at zoom 1. Its sizes inside go in rems, so
-    // they follow the zoom.
-    pub fn dropdown(mut self, element: impl IntoElement, width: f32, height: f32) -> Self {
+    // A panel under the header, of the given size at zoom 1, built each time it is drawn. Its
+    // sizes inside go in rems, so they follow the zoom.
+    pub fn dropdown<E: IntoElement>(
+        mut self,
+        element: impl Fn() -> E + 'static,
+        width: f32,
+        height: f32,
+    ) -> Self {
         self.drop = Some(Drop {
-            element: element.into_any_element(),
+            element: Rc::new(move || element().into_any_element()),
             width,
             height,
         });
@@ -394,7 +404,7 @@ impl Group {
         };
         Card {
             id: self.id,
-            icon: Some(Box::new(|size| {
+            icon: Some(Rc::new(|size| {
                 Icon::new(Glyph::Group).size(size).into_any_element()
             })),
             title: self.title,
@@ -448,6 +458,101 @@ impl Branch {
         self
     }
 }
+
+// The cards a graph draws, laid out once and drawn on every frame until they change: moving the
+// camera draws what comes in sight, without building or laying out the tree again.
+#[derive(Clone)]
+pub struct Cards(Rc<Tree>);
+
+// The cards in the order the layout walks them, so a card comes before those it holds, and the
+// size of the whole graph at zoom 1.
+struct Tree {
+    flat: Vec<Flat>,
+    extent: (f32, f32),
+}
+
+struct Flat {
+    card: Card,
+    open: bool,
+    size: (f32, f32),
+    // Where the layout puts it, before any card was moved by hand.
+    spot: (f32, f32),
+    holder: Option<usize>,
+}
+
+impl Cards {
+    pub fn new(roots: impl IntoIterator<Item = Branch>) -> Self {
+        let roots: Vec<Branch> = roots.into_iter().collect();
+        let shapes: Vec<Shape> = roots.iter().map(shape).collect();
+        let layout = layout(&shapes);
+        let mut flat = Vec::new();
+        for ((root, shape), spot) in roots.into_iter().zip(&shapes).zip(&layout.roots) {
+            flatten(root, shape, spot, None, &mut flat);
+        }
+        Self(Rc::new(Tree {
+            flat,
+            extent: (layout.width, layout.height),
+        }))
+    }
+}
+
+fn flatten(
+    branch: Branch,
+    shape: &Shape,
+    spot: &Spot,
+    holder: Option<usize>,
+    flat: &mut Vec<Flat>,
+) {
+    let ix = flat.len();
+    flat.push(Flat {
+        card: branch.card,
+        open: branch.open,
+        size: shape.size,
+        spot: (spot.x, spot.y),
+        holder,
+    });
+    let kids = branch
+        .children
+        .into_iter()
+        .zip(&shape.children)
+        .zip(&spot.children);
+    for ((child, inner), place) in kids {
+        flatten(child, inner, place, Some(ix), flat);
+    }
+}
+
+// What a frame lays out from the cards before the camera picks what is in sight: where each card
+// shows and how opaque, the collapsed group each is out of sight in, the curves, and by the
+// index of their group, the frames of the open groups and where the collapsed ones stand.
+struct Sketch {
+    at: Vec<(f32, f32)>,
+    alphas: Vec<f32>,
+    tucked: Vec<Option<usize>>,
+    edges: Vec<Edge>,
+    frames: Vec<Placed<Rect>>,
+    stands: Vec<Placed<((f32, f32), f32)>>,
+}
+
+// A group as a sketch places it: the index of the group, its frame or where it stands and how
+// opaque, the cards a drag of it moves, and how many cards it holds.
+struct Placed<T> {
+    group: usize,
+    at: T,
+    movers: Vec<SharedString>,
+    count: usize,
+}
+
+// The last sketch, once nothing in it was on its way, and what it was drawn from: the same cards,
+// moves by hand and groups draw it again as it is, so moving the camera lays nothing out again.
+struct Still {
+    tree: Rc<Tree>,
+    nudges: HashMap<SharedString, (f32, f32)>,
+    groups: Vec<Fold>,
+    sketch: Rc<Sketch>,
+}
+
+// A group as far as where its cards go: its id, whether it is collapsed, and its cards.
+type Fold = (SharedString, bool, Vec<SharedString>);
 
 // A branch as the size of its card, whether it is open, and what it holds; whether it starts a
 // block of its column, and whether it trails the column, as a chip does.
@@ -614,6 +719,8 @@ struct Lens {
     hand: bool,
     // The card to glide to once the layout has it.
     seek: Option<SharedString>,
+    // The last sketch, while it can be drawn again as it is.
+    sketched: Option<Still>,
 }
 
 #[derive(Clone)]
@@ -647,6 +754,7 @@ impl Default for Lens {
             still: false,
             hand: false,
             seek: None,
+            sketched: None,
         }
     }
 }
@@ -786,6 +894,27 @@ impl Camera {
     // Every card in sight was placed: true while one is still on its way.
     fn settle(&self, now: Instant) -> bool {
         self.lens.borrow_mut().glides.settle(now)
+    }
+
+    // The last sketch, when it is drawn from the same cards, moves and groups, and nothing is on
+    // its way or sought.
+    fn still(
+        &self,
+        tree: &Rc<Tree>,
+        nudges: &HashMap<SharedString, (f32, f32)>,
+        groups: &[Fold],
+    ) -> Option<Rc<Sketch>> {
+        let lens = self.lens.borrow();
+        if lens.seek.is_some() || !lens.glides.is_still() {
+            return None;
+        }
+        let still = lens.sketched.as_ref()?;
+        (Rc::ptr_eq(&still.tree, tree) && still.nudges == *nudges && still.groups == groups)
+            .then(|| still.sketch.clone())
+    }
+
+    fn keep(&self, still: Option<Still>) {
+        self.lens.borrow_mut().sketched = still;
     }
 
     // A window point in the viewport.
@@ -1178,6 +1307,7 @@ enum Stroke {
     Lit,
 }
 
+#[derive(Clone, Copy)]
 struct Edge {
     from: (f32, f32),
     to: (f32, f32),
@@ -1206,7 +1336,7 @@ pub struct Graph {
     id: ElementId,
     camera: Camera,
     focus: Option<FocusHandle>,
-    roots: Vec<Branch>,
+    cards: Cards,
     nudges: HashMap<SharedString, (f32, f32)>,
     groups: Vec<Group>,
     on_move: Option<Moves>,
@@ -1216,16 +1346,12 @@ pub struct Graph {
 }
 
 impl Graph {
-    pub fn new(
-        id: impl Into<ElementId>,
-        camera: &Camera,
-        roots: impl IntoIterator<Item = Branch>,
-    ) -> Self {
+    pub fn new(id: impl Into<ElementId>, camera: &Camera, cards: &Cards) -> Self {
         Self {
             id: id.into(),
             camera: camera.clone(),
             focus: None,
-            roots: roots.into_iter().collect(),
+            cards: cards.clone(),
             nudges: HashMap::new(),
             groups: Vec::new(),
             on_move: None,
@@ -1301,165 +1427,77 @@ impl RenderOnce for Graph {
             camera.hold(false);
         }
         let theme = cx.theme();
-        let shapes: Vec<Shape> = self.roots.iter().map(shape).collect();
-        let layout = layout(&shapes);
+        let tree = self.cards.0.clone();
+        let flat = &tree.flat;
         let view = View::new(camera.zoom());
         let zoom = view.zoom;
         let (line, lit) = (theme.muted_foreground.opacity(0.45), theme.blue);
         let drag = camera.drag();
 
-        // Where each card goes: the layout, moved by hand and by the drag going on.
+        // How far each card was moved: by hand, and by the drag going on.
         let mut nudges = self.nudges.clone();
         if let Some(Drag::Cards(_, from, by)) = &drag {
             for (key, at) in from {
                 nudges.insert(key.clone(), (at.0 + by.0, at.1 + by.1));
             }
         }
-        let mut placed = Vec::new();
-        let mut placing = Placing {
-            nudges: &nudges,
-            placed: &mut placed,
-        };
-        for ((root, shape), spot) in self.roots.into_iter().zip(&shapes).zip(&layout.roots) {
-            placing.lay(root, shape, spot, (0., 0.), None);
-        }
-
-        // The collapsed group each card is out of sight in: that of a card holding it, or its own.
-        let folds: HashMap<&SharedString, usize> = self
+        let moved = !nudges.is_empty();
+        let folds: Vec<Fold> = self
             .groups
             .iter()
-            .enumerate()
-            .filter(|(_, group)| group.collapsed)
-            .flat_map(|(gx, group)| group.members.iter().map(move |id| (id, gx)))
+            .map(|group| (group.id.clone(), group.collapsed, group.members.clone()))
             .collect();
-        let mut tucked: Vec<Option<usize>> = Vec::with_capacity(placed.len());
-        for card in &placed {
-            let by = card
-                .holder
-                .and_then(|holder| tucked[holder])
-                .or_else(|| folds.get(&card.card.id).copied());
-            tucked.push(by);
-        }
-
-        // Each card in sight where it shows now, on its way to where it goes, and how opaque: one
-        // coming in comes out of the card holding it. Cards dragged are just where the mouse is.
-        let snap = matches!(drag, Some(Drag::Cards(..)));
-        let mut alphas = vec![1.; placed.len()];
-        let mut aimed = false;
-        for ix in 0..placed.len() {
-            if tucked[ix].is_some() {
-                continue;
+        let (sketch, going) = match camera.still(&tree, &nudges, &folds) {
+            Some(sketch) => (sketch, false),
+            None => {
+                let holders: HashMap<SharedString, SharedString> = flat
+                    .iter()
+                    .filter_map(|card| {
+                        let holder = &flat[card.holder?].card.id;
+                        Some((card.card.id.clone(), holder.clone()))
+                    })
+                    .collect();
+                let snap = matches!(drag, Some(Drag::Cards(..)));
+                let lay = Lay {
+                    flat,
+                    nudges: &nudges,
+                    folds: &folds,
+                    holders: &holders,
+                };
+                let (sketch, aimed) = lay.sketch(&camera, now, snap);
+                let boxes = (0..flat.len())
+                    .filter(|ix| sketch.tucked[*ix].is_none() && flat[*ix].card.selectable)
+                    .map(|ix| {
+                        let (card, at) = (&flat[ix], sketch.at[ix]);
+                        (card.card.id.clone(), (at.0, at.1, card.size.0, card.size.1))
+                    })
+                    .collect();
+                camera.remember(self.nudges, boxes, holders, tree.extent);
+                let moving = camera.settle(now);
+                let sketch = Rc::new(sketch);
+                let still = !moving && !aimed && sketch.alphas.iter().all(|alpha| *alpha >= 1.);
+                camera.keep(still.then(|| Still {
+                    tree: tree.clone(),
+                    nudges,
+                    groups: folds,
+                    sketch: sketch.clone(),
+                }));
+                (sketch, aimed || moving)
             }
-            let from = placed[ix].holder.map(|hx| placed[hx].at);
-            let card = &mut placed[ix];
-            aimed |= camera.sought(
-                &card.card.id,
-                (card.at.0, card.at.1, card.size.0, card.size.1),
-            );
-            (card.at, alphas[ix]) = camera.place(&card.card.id, card.at, from, now, snap);
-        }
-        let rect = |ix: usize| {
-            let card = &placed[ix];
-            (card.at.0, card.at.1, card.size.0, card.size.1)
         };
-        let index: HashMap<&SharedString, usize> = placed
-            .iter()
-            .enumerate()
-            .map(|(ix, card)| (&card.card.id, ix))
-            .collect();
-        let holders: HashMap<SharedString, SharedString> = placed
-            .iter()
-            .filter_map(|card| Some((card.card.id.clone(), placed[card.holder?].card.id.clone())))
-            .collect();
-        let boxes = (0..placed.len())
-            .filter(|ix| tucked[*ix].is_none() && placed[*ix].card.selectable)
-            .map(|ix| (placed[ix].card.id.clone(), rect(ix)))
-            .collect();
-
-        // Each group around its cards in sight and all they hold, or in their place when
-        // collapsed.
-        let mut frames = Vec::new();
-        let mut stands = Vec::new();
-        let mut stood = vec![None; self.groups.len()];
-        for (gx, group) in self.groups.into_iter().enumerate() {
-            let want = group.collapsed.then_some(gx);
-            let members: Vec<usize> = group
-                .members
-                .iter()
-                .filter_map(|id| index.get(id).copied())
-                .filter(|ix| tucked[*ix] == want)
-                .collect();
-            let wrapped = if group.collapsed {
-                members.clone()
-            } else {
-                held(&placed, &members)
-                    .into_iter()
-                    .filter(|ix| tucked[*ix].is_none())
-                    .collect()
-            };
-            let Some(hull) = hull(wrapped.iter().map(|ix| rect(*ix))) else {
-                continue;
-            };
-            let keys: Vec<SharedString> = members
-                .iter()
-                .map(|ix| placed[*ix].card.id.clone())
-                .collect();
-            let movers = heads(&keys, &holders);
-            if group.collapsed {
-                let shown = camera.place(&group.id, (hull.0, hull.1), None, now, snap);
-                stood[gx] = Some(shown);
-                stands.push((group, shown, movers, keys.len()));
-            } else {
-                frames.push((group, frame(hull), movers, keys.len()));
-            }
-        }
-
-        // A curve from a card's header to the header of each card it holds, lit to the open ones,
-        // but none to a chip; one to a collapsed group from each card holding some of its cards.
-        let mut edges = Vec::new();
-        let mut joined = HashSet::new();
-        for (ix, card) in placed.iter().enumerate() {
-            let Some(hx) = card.holder.filter(|hx| tucked[*hx].is_none()) else {
-                continue;
-            };
-            if card.card.form == Form::Chip {
-                continue;
-            }
-            let holder = &placed[hx];
-            let from = (
-                holder.at.0 + holder.size.0,
-                holder.at.1 + holder.card.head() / 2.,
-            );
-            match tucked[ix] {
-                None => edges.push(Edge {
-                    from,
-                    to: (card.at.0, card.at.1 + card.card.head() / 2.),
-                    stroke: if card.open { Stroke::Lit } else { Stroke::Tree },
-                    alpha: alphas[ix],
-                }),
-                Some(gx) => {
-                    if let Some((at, alpha)) = stood[gx]
-                        && joined.insert((hx, gx))
-                    {
-                        edges.push(Edge {
-                            from,
-                            to: (at.0, at.1 + HEIGHT / 2.),
-                            stroke: Stroke::Tree,
-                            alpha,
-                        });
-                    }
-                }
-            }
-        }
-        camera.remember(self.nudges, boxes, holders, (layout.width, layout.height));
-        if camera.settle(now) || panning || aimed {
+        if going || panning {
             window.request_animation_frame();
         }
 
         // Only what is in sight is drawn: with many folders open, most of the graph is not.
         let sight = camera.in_sight();
         let seen = |rect: Rect| sight.is_none_or(|sight| touches(sight, rect));
-        edges.retain(|edge| seen(reach(edge.from, edge.to)));
+        let edges: Vec<Edge> = sketch
+            .edges
+            .iter()
+            .filter(|edge| seen(reach(edge.from, edge.to)))
+            .copied()
+            .collect();
 
         let hands = Hands {
             camera: camera.clone(),
@@ -1467,21 +1505,22 @@ impl RenderOnce for Graph {
             hide: self.on_hide,
         };
         let mut cards = Vec::new();
-        for ((mut card, out), alpha) in placed.into_iter().zip(tucked).zip(alphas) {
-            if out.is_some() || !seen((card.at.0, card.at.1, card.size.0, card.size.1)) {
+        for (ix, card) in flat.iter().enumerate() {
+            let (at, alpha) = (sketch.at[ix], sketch.alphas[ix]);
+            if sketch.tucked[ix].is_some() || !seen((at.0, at.1, card.size.0, card.size.1)) {
                 continue;
             }
-            let (x, y) = view.at(card.at);
+            let (x, y) = view.at(at);
             let height = match card.card.form {
                 Form::Chip => {
-                    cards.push(chip_element(card.card, (x, y), zoom, alpha, cx));
+                    cards.push(chip_element(card.card.clone(), (x, y), zoom, alpha, cx));
                     continue;
                 }
                 // The sheets go under the top of the pile, which is a card's height, and the chip
                 // under them.
                 Form::Pile => {
                     cards.extend(sheets((x, y), zoom, alpha, cx));
-                    if let Some(Under { label, run }) = card.card.under.take() {
+                    if let Some(Under { label, run }) = card.card.under.clone() {
                         let chip = Card::new(format!("{}:under", card.card.id), label)
                             .icon(|size| Icon::new(Glyph::ChevronDown).size(size))
                             .on_click(move |window, cx| run(window, cx))
@@ -1500,7 +1539,7 @@ impl RenderOnce for Graph {
                 alpha,
             };
             cards.push(card_element(
-                card.card,
+                card.card.clone(),
                 frame,
                 look,
                 Press::Card,
@@ -1509,13 +1548,18 @@ impl RenderOnce for Graph {
                 cx,
             ));
         }
-        for (group, (at, alpha), movers, count) in stands {
+        let mut groups: Vec<Option<Group>> = self.groups.into_iter().map(Some).collect();
+        for stand in &sketch.stands {
+            let Some(group) = groups[stand.group].take() else {
+                continue;
+            };
+            let (at, alpha) = stand.at;
             if !seen((at.0, at.1, WIDTH, HEIGHT)) {
                 continue;
             }
             let (x, y) = view.at(at);
             let frame = (x, y, WIDTH * zoom, HEIGHT * zoom);
-            let card = group.stand_in(count);
+            let card = group.stand_in(stand.count);
             let look = Look {
                 open: false,
                 picked: false,
@@ -1525,12 +1569,20 @@ impl RenderOnce for Graph {
                 card,
                 frame,
                 look,
-                Press::Carry(movers),
+                Press::Carry(stand.movers.clone()),
                 zoom,
                 &hands,
                 cx,
             ));
         }
+        let frames: Vec<_> = sketch
+            .frames
+            .iter()
+            .filter_map(|framed| {
+                let group = groups[framed.group].take()?;
+                Some((group, framed.at, framed.movers.clone(), framed.count))
+            })
+            .collect();
         let (frames, titles): (Vec<AnyElement>, Vec<AnyElement>) = frames
             .into_iter()
             .map(|(group, rect, movers, count)| {
@@ -1554,7 +1606,7 @@ impl RenderOnce for Graph {
                 .border_color(theme.blue)
                 .bg(theme.blue.opacity(0.08))
         });
-        let (width, height) = view.at((layout.width, layout.height));
+        let (width, height) = view.at(tree.extent);
 
         // The wheel moves the graph; with Ctrl it zooms around the mouse.
         let wheel = {
@@ -1591,7 +1643,7 @@ impl RenderOnce for Graph {
             .children(titles)
             .children(pick);
 
-        let untangle = self.on_reorganize.filter(|_| !nudges.is_empty());
+        let untangle = self.on_reorganize.filter(|_| moved);
         let (down, moved, up, framed) = (
             camera.clone(),
             camera.clone(),
@@ -1778,61 +1830,164 @@ fn shape(branch: &Branch) -> Shape {
 }
 
 // The given cards and every card they hold, however deep.
-fn held(placed: &[Placed], cards: &[usize]) -> Vec<usize> {
-    let mut inside = vec![false; placed.len()];
-    for (ix, card) in placed.iter().enumerate() {
+fn held(flat: &[Flat], cards: &[usize]) -> Vec<usize> {
+    let mut inside = vec![false; flat.len()];
+    for (ix, card) in flat.iter().enumerate() {
         inside[ix] = cards.contains(&ix) || card.holder.is_some_and(|holder| inside[holder]);
     }
-    (0..placed.len()).filter(|ix| inside[*ix]).collect()
+    (0..flat.len()).filter(|ix| inside[*ix]).collect()
 }
 
-// A card where it goes, with its size, and the card that holds it.
-struct Placed {
-    card: Card,
-    open: bool,
-    at: (f32, f32),
-    size: (f32, f32),
-    holder: Option<usize>,
-}
-
-// Puts each card where the layout says, moved by its own nudge and those of the cards that hold
-// it, in the order the shape walks them, so a card comes before those it holds.
-struct Placing<'a> {
+// What a sketch is laid out from: the cards, how far each was moved, the groups, and the card
+// holding each.
+struct Lay<'a> {
+    flat: &'a [Flat],
     nudges: &'a HashMap<SharedString, (f32, f32)>,
-    placed: &'a mut Vec<Placed>,
+    folds: &'a [Fold],
+    holders: &'a HashMap<SharedString, SharedString>,
 }
 
-impl Placing<'_> {
-    fn lay(
-        &mut self,
-        branch: Branch,
-        shape: &Shape,
-        spot: &Spot,
-        carry: (f32, f32),
-        holder: Option<usize>,
-    ) {
-        let own = self
-            .nudges
-            .get(&branch.card.id)
-            .copied()
-            .unwrap_or_default();
-        let shift = (carry.0 + own.0, carry.1 + own.1);
-        let ix = self.placed.len();
-        self.placed.push(Placed {
-            card: branch.card,
-            open: branch.open,
-            at: (spot.x + shift.0, spot.y + shift.1),
-            size: shape.size,
-            holder,
-        });
-        let kids = branch
-            .children
-            .into_iter()
-            .zip(&shape.children)
-            .zip(&spot.children);
-        for ((child, inner), place) in kids {
-            self.lay(child, inner, place, shift, Some(ix));
+impl Lay<'_> {
+    // Lays out a frame: each card where the layout puts it, moved by its own nudge and those of
+    // the cards holding it, then on its way there with the camera. With `snap`, as cards
+    // dragged are, each is just where it goes. Tells too whether a card sought was found.
+    fn sketch(&self, camera: &Camera, now: Instant, snap: bool) -> (Sketch, bool) {
+        let flat = self.flat;
+        let mut shift: Vec<(f32, f32)> = Vec::with_capacity(flat.len());
+        let mut at: Vec<(f32, f32)> = Vec::with_capacity(flat.len());
+        for card in flat {
+            let carry = card.holder.map_or((0., 0.), |hx| shift[hx]);
+            let own = self.nudges.get(&card.card.id).copied().unwrap_or_default();
+            let by = (carry.0 + own.0, carry.1 + own.1);
+            shift.push(by);
+            at.push((card.spot.0 + by.0, card.spot.1 + by.1));
         }
+
+        // The collapsed group each card is out of sight in: that of a card holding it, or its own.
+        let folded: HashMap<&SharedString, usize> = self
+            .folds
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, collapsed, _))| *collapsed)
+            .flat_map(|(gx, (_, _, members))| members.iter().map(move |id| (id, gx)))
+            .collect();
+        let mut tucked: Vec<Option<usize>> = Vec::with_capacity(flat.len());
+        for card in flat {
+            let by = card
+                .holder
+                .and_then(|holder| tucked[holder])
+                .or_else(|| folded.get(&card.card.id).copied());
+            tucked.push(by);
+        }
+
+        // Each card in sight where it shows now, on its way to where it goes, and how opaque: one
+        // coming in comes out of the card holding it. Cards dragged are just where the mouse is.
+        let mut alphas = vec![1.; flat.len()];
+        let mut aimed = false;
+        for (ix, card) in flat.iter().enumerate() {
+            if tucked[ix].is_some() {
+                continue;
+            }
+            let from = card.holder.map(|hx| at[hx]);
+            let id = &card.card.id;
+            aimed |= camera.sought(id, (at[ix].0, at[ix].1, card.size.0, card.size.1));
+            (at[ix], alphas[ix]) = camera.place(id, at[ix], from, now, snap);
+        }
+        let rect = |ix: usize| (at[ix].0, at[ix].1, flat[ix].size.0, flat[ix].size.1);
+        let index: HashMap<&SharedString, usize> = flat
+            .iter()
+            .enumerate()
+            .map(|(ix, card)| (&card.card.id, ix))
+            .collect();
+
+        // Each group around its cards in sight and all they hold, or in their place when
+        // collapsed.
+        let mut frames = Vec::new();
+        let mut stands = Vec::new();
+        let mut stood = vec![None; self.folds.len()];
+        for (gx, (id, collapsed, members)) in self.folds.iter().enumerate() {
+            let want = collapsed.then_some(gx);
+            let members: Vec<usize> = members
+                .iter()
+                .filter_map(|id| index.get(id).copied())
+                .filter(|ix| tucked[*ix] == want)
+                .collect();
+            let wrapped = if *collapsed {
+                members.clone()
+            } else {
+                held(flat, &members)
+                    .into_iter()
+                    .filter(|ix| tucked[*ix].is_none())
+                    .collect()
+            };
+            let Some(hull) = hull(wrapped.iter().map(|ix| rect(*ix))) else {
+                continue;
+            };
+            let keys: Vec<SharedString> =
+                members.iter().map(|ix| flat[*ix].card.id.clone()).collect();
+            let movers = heads(&keys, self.holders);
+            if *collapsed {
+                let shown = camera.place(id, (hull.0, hull.1), None, now, snap);
+                stood[gx] = Some(shown);
+                stands.push(Placed {
+                    group: gx,
+                    at: shown,
+                    movers,
+                    count: keys.len(),
+                });
+            } else {
+                frames.push(Placed {
+                    group: gx,
+                    at: frame(hull),
+                    movers,
+                    count: keys.len(),
+                });
+            }
+        }
+
+        // A curve from a card's header to the header of each card it holds, lit to the open ones,
+        // but none to a chip; one to a collapsed group from each card holding some of its cards.
+        let mut edges = Vec::new();
+        let mut joined = HashSet::new();
+        for (ix, card) in flat.iter().enumerate() {
+            let Some(hx) = card.holder.filter(|hx| tucked[*hx].is_none()) else {
+                continue;
+            };
+            if card.card.form == Form::Chip {
+                continue;
+            }
+            let holder = &flat[hx];
+            let from = (at[hx].0 + holder.size.0, at[hx].1 + holder.card.head() / 2.);
+            match tucked[ix] {
+                None => edges.push(Edge {
+                    from,
+                    to: (at[ix].0, at[ix].1 + card.card.head() / 2.),
+                    stroke: if card.open { Stroke::Lit } else { Stroke::Tree },
+                    alpha: alphas[ix],
+                }),
+                Some(gx) => {
+                    if let Some((to, alpha)) = stood[gx]
+                        && joined.insert((hx, gx))
+                    {
+                        edges.push(Edge {
+                            from,
+                            to: (to.0, to.1 + HEIGHT / 2.),
+                            stroke: Stroke::Tree,
+                            alpha,
+                        });
+                    }
+                }
+            }
+        }
+        let sketch = Sketch {
+            at,
+            alphas,
+            tucked,
+            edges,
+            frames,
+            stands,
+        };
+        (sketch, aimed)
     }
 }
 
@@ -2038,7 +2193,7 @@ fn card_element(
             .border_color(theme.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(drop.element)
+            .child((drop.element)())
     });
     let turn = card.on_turn.map(|f| {
         let (camera, id) = (hands.camera.clone(), card.id.clone());

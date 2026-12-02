@@ -3,20 +3,20 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use corvo_domain::{
-    Atlas, Group, Item, Moved, Node, Pile, Place, Weights, Workbench, bytes, column, frameworks,
-    owner, weigh,
+    Atlas, Change, Group, Item, Moved, Node, Pile, Place, Weights, Workbench, bytes, column,
+    frameworks, owner, weigh,
 };
 use corvo_fs::LocalFs;
 use corvo_ui::file_icon::{FileIcon, FolderIcon};
 use corvo_ui::framework_icon::{self, FrameworkIcon};
 use corvo_ui::git::tint;
-use corvo_ui::graph::{self, Branch, Camera, Card, Graph, Submenu};
+use corvo_ui::graph::{self, Branch, Camera, Card, Cards, Graph, Submenu};
 use corvo_ui::{field, notice, path};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, IntoElement,
-    Render, SharedString, Styled as _, Subscription, WeakEntity, Window,
+    App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Hsla,
+    IntoElement, Render, SharedString, Styled as _, Subscription, WeakEntity, Window,
 };
 
 use crate::home::tilde;
@@ -84,6 +84,22 @@ pub struct Overview {
     naming: Option<(u64, Entity<field::State>, Subscription)>,
     // How far the wheel turned each pile, by its key: 0 is its cover, then each of its files.
     turned: HashMap<SharedString, usize>,
+    // Counts the changes to what the cards show that the home keeps itself: weights, frameworks
+    // and piles turned.
+    version: u64,
+    // The cards as last built, and from what. Moving the camera draws the graph again on each
+    // frame, and with many folders open building every card again is most of that frame.
+    cards: Option<(Stamp, Cards)>,
+}
+
+// What the cards are built from, as versions of each: the same stamp builds the same cards.
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    atlas: u64,
+    repos: u64,
+    home: u64,
+    // The theme's colors of the changes in git, which tint the cards.
+    tints: [Hsla; 4],
 }
 
 impl EventEmitter<Event> for Overview {}
@@ -102,6 +118,8 @@ impl Overview {
             places: RefCell::default(),
             naming: None,
             turned: HashMap::new(),
+            version: 0,
+            cards: None,
         }
     }
 
@@ -123,6 +141,7 @@ impl Overview {
                 self.again.insert(project);
                 continue;
             }
+            self.version += 1;
             let root = project.clone();
             let task = cx
                 .background_executor()
@@ -130,6 +149,7 @@ impl Overview {
             cx.spawn(async move |this, cx| {
                 let (weights, found) = task.await;
                 this.update(cx, |this, cx| {
+                    this.version += 1;
                     this.weighing.remove(&project);
                     this.weights.insert(project.clone(), weights);
                     match found.first() {
@@ -484,6 +504,7 @@ impl Overview {
         let at = self.turned.entry(key).or_default();
         let sides = count as i64 + 1;
         *at = (*at as i64 + i64::from(by)).rem_euclid(sides) as usize;
+        self.version += 1;
         cx.notify();
     }
 
@@ -602,12 +623,32 @@ impl Overview {
 
 impl Render for Overview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.places.borrow_mut().clear();
         let view = cx.entity().downgrade();
         let atlas = self.bench.read(cx).atlas();
-        let roots = match atlas.root() {
-            Some(root) => vec![self.project(atlas, root, &view, cx)],
-            None => self.workspace(atlas, &view, cx),
+        let stamp = Stamp {
+            atlas: atlas.version(),
+            repos: self.repos.read(cx).version(),
+            home: self.version,
+            tints: [
+                Change::Added,
+                Change::Modified,
+                Change::Deleted,
+                Change::Conflicted,
+            ]
+            .map(|change| tint(change, cx)),
+        };
+        let cards = match &self.cards {
+            Some((built, cards)) if *built == stamp => cards.clone(),
+            _ => {
+                self.places.borrow_mut().clear();
+                let roots = match atlas.root() {
+                    Some(root) => vec![self.project(atlas, root, &view, cx)],
+                    None => self.workspace(atlas, &view, cx),
+                };
+                let cards = Cards::new(roots);
+                self.cards = Some((stamp, cards.clone()));
+                cards
+            }
         };
         let nudges = atlas
             .nudges()
@@ -621,7 +662,7 @@ impl Render for Overview {
             .map(|group| self.group(group, &view))
             .collect();
         let (moved, grouped, hidden, tidy) = (view.clone(), view.clone(), view.clone(), view);
-        Graph::new("overview", &self.camera, roots)
+        Graph::new("overview", &self.camera, &cards)
             .focus(&self.focus)
             .nudges(nudges)
             .groups(groups)

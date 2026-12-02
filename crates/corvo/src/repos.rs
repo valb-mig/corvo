@@ -16,6 +16,9 @@ pub struct Repos {
     git: Arc<dyn Git>,
     projects: Vec<PathBuf>,
     repos: Vec<Repo>,
+    // Counts the times the repositories were read different, so what is drawn from them is drawn
+    // again only once they changed.
+    version: u64,
     reading: bool,
     again: bool,
 }
@@ -28,6 +31,7 @@ impl Repos {
             git,
             projects: Vec::new(),
             repos: Vec::new(),
+            version: 0,
             reading: false,
             again: false,
         }
@@ -78,6 +82,7 @@ impl Repos {
                         .flatten()
                         .collect();
                     this.repos = repos;
+                    this.version += 1;
                     if !moved.is_empty() {
                         cx.emit(Event(moved));
                     }
@@ -94,6 +99,10 @@ impl Repos {
 
     pub fn repos(&self) -> &[Repo] {
         &self.repos
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     // The repository a path is in: the innermost, when one holds another.

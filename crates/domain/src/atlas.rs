@@ -32,9 +32,16 @@ pub struct Atlas {
     groups: Vec<Group>,
     lists: HashMap<PathBuf, Vec<Node>>,
     outlines: HashMap<PathBuf, Vec<Symbol>>,
+    // Counts the changes, so what is drawn from the atlas is drawn again only once it changed.
+    version: u64,
 }
 
 impl Atlas {
+    // How many times it changed: equal across two reads, it is the same as before.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     pub fn projects(&self) -> &[PathBuf] {
         &self.projects
     }
@@ -44,6 +51,7 @@ impl Atlas {
     }
 
     pub fn chart(&mut self, projects: &[PathBuf]) {
+        self.version += 1;
         self.projects = projects.to_vec();
         if self
             .root
@@ -62,6 +70,7 @@ impl Atlas {
     // Stands one project alone as the root, or goes back to all of them. Either way, nothing
     // is open anymore.
     pub fn isolate(&mut self, root: Option<&Path>) {
+        self.version += 1;
         self.root = root.map(Path::to_path_buf);
         self.open.clear();
         self.dives.clear();
@@ -69,12 +78,14 @@ impl Atlas {
     }
 
     pub fn open(&mut self, node: Node) {
+        self.version += 1;
         self.open.insert(node.path().to_path_buf(), node);
     }
 
     // Closes a folder or file with everything open inside it; folders spread out in there pile
     // up again.
     pub fn close(&mut self, path: &Path) {
+        self.version += 1;
         self.open.retain(|open, _| !open.starts_with(path));
         self.dives.retain(|(file, _)| !file.starts_with(path));
         self.spread.retain(|dir| !dir.starts_with(path));
@@ -90,11 +101,13 @@ impl Atlas {
 
     // Shows every file of a crowded folder, out of its piles.
     pub fn spread(&mut self, dir: &Path) {
+        self.version += 1;
         self.spread.insert(dir.to_path_buf());
     }
 
     // Puts the files of a crowded folder back in their piles.
     pub fn pile(&mut self, dir: &Path) {
+        self.version += 1;
         self.spread.remove(dir);
     }
 
@@ -104,6 +117,7 @@ impl Atlas {
 
     // Hides a card, closing it first with everything open inside.
     pub fn hide(&mut self, place: Place, name: impl Into<String>) {
+        self.version += 1;
         let mark = match &place {
             Place::Node(path) => {
                 self.close(path);
@@ -119,11 +133,13 @@ impl Atlas {
     }
 
     pub fn show(&mut self, place: &Place) {
+        self.version += 1;
         self.hidden.remove(place);
     }
 
     // Every hidden card and group back.
     pub fn show_all(&mut self) {
+        self.version += 1;
         self.hidden.clear();
         for group in &mut self.groups {
             group.veil(false);
@@ -146,11 +162,13 @@ impl Atlas {
     }
 
     pub fn dive(&mut self, file: &Path, at: &[usize]) {
+        self.version += 1;
         self.dives.insert((file.to_path_buf(), at.to_vec()));
     }
 
     // Closes a symbol with every symbol open inside it.
     pub fn surface(&mut self, file: &Path, at: &[usize]) {
+        self.version += 1;
         self.dives
             .retain(|(open, path)| !(open == file && path.starts_with(at)));
     }
@@ -192,11 +210,13 @@ impl Atlas {
 
     // How far a card was moved by hand from where the layout puts it.
     pub fn nudge(&mut self, key: impl Into<String>, by: (f32, f32)) {
+        self.version += 1;
         self.nudges.insert(key.into(), by);
     }
 
     // Every card back where the layout puts it; groups stay.
     pub fn untangle(&mut self) {
+        self.version += 1;
         self.nudges.clear();
     }
 
@@ -210,6 +230,7 @@ impl Atlas {
 
     // Puts cards together in a new group, out of any group they were in, and gives its id.
     pub fn group(&mut self, keys: Vec<String>) -> Option<u64> {
+        self.version += 1;
         if keys.is_empty() {
             return None;
         }
@@ -223,11 +244,13 @@ impl Atlas {
     }
 
     pub fn ungroup(&mut self, id: u64) {
+        self.version += 1;
         self.groups.retain(|group| group.id() != id);
     }
 
     // A blank name leaves the group as it was.
     pub fn rename(&mut self, id: u64, name: &str) {
+        self.version += 1;
         let name = name.trim();
         if let Some(group) = self.group_mut(id)
             && !name.is_empty()
@@ -237,18 +260,21 @@ impl Atlas {
     }
 
     pub fn fold(&mut self, id: u64, collapsed: bool) {
+        self.version += 1;
         if let Some(group) = self.group_mut(id) {
             group.fold(collapsed);
         }
     }
 
     pub fn hide_group(&mut self, id: u64) {
+        self.version += 1;
         if let Some(group) = self.group_mut(id) {
             group.veil(true);
         }
     }
 
     pub fn show_group(&mut self, id: u64) {
+        self.version += 1;
         if let Some(group) = self.group_mut(id) {
             group.veil(false);
         }
@@ -256,6 +282,7 @@ impl Atlas {
 
     // Takes a card out of its group; a group left empty goes.
     pub fn leave(&mut self, key: &str) {
+        self.version += 1;
         for group in &mut self.groups {
             group.drop_member(key);
         }
@@ -294,6 +321,7 @@ impl Atlas {
 
     // Takes back where cards were moved and the groups made of them.
     pub fn rearrange(&mut self, nudges: BTreeMap<String, (f32, f32)>, groups: Vec<Group>) {
+        self.version += 1;
         self.nudges = nudges;
         self.groups = groups;
     }
@@ -303,15 +331,18 @@ impl Atlas {
     }
 
     pub fn fill(&mut self, dir: &Path, mut nodes: Vec<Node>) {
+        self.version += 1;
         nodes.sort();
         self.lists.insert(dir.to_path_buf(), nodes);
     }
 
     pub fn trace(&mut self, file: &Path, symbols: Vec<Symbol>) {
+        self.version += 1;
         self.outlines.insert(file.to_path_buf(), symbols);
     }
 
     pub fn clear(&mut self) {
+        self.version += 1;
         self.lists.clear();
         self.outlines.clear();
     }
