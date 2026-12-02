@@ -35,8 +35,8 @@ const WIDTH: f32 = 680.;
 const ROWS: usize = 5;
 
 // The agent, always in view at the foot of the window: above the bar, with no background, the
-// last message of the dev and what the agent is at; the bar with the agent button, the field and
-// the chat button.
+// last message of the dev and what the agent is at; the bar with the field and, under it, the agent
+// button and the chat button.
 pub struct Dock {
     agents: Entity<Agents>,
     project: Project,
@@ -582,8 +582,6 @@ impl Dock {
         )
     }
 
-    // Only the agent's logo, so the field keeps the bar's width; its model, effort and mode are
-    // told on hover and in the picker. A mode that goes on without asking still shows, in amber.
     fn agent_button(&self, agents: &Agents, cx: &App) -> Button {
         let theme = cx.theme();
         let agent = agents.agent().to_owned();
@@ -601,23 +599,17 @@ impl Dock {
             .and_then(|options| options.mode.as_ref())
             .and_then(Choice::current)
             .cloned();
-        let told = [
-            Some(model),
-            effort,
-            mode.as_ref().map(|mode| mode.name.clone()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
         let content = h_flex()
-            .gap_1()
+            .gap_2()
             .child(AgentLogo::new(agent))
-            .children(mode.filter(Pick::is_risky).map(|mode| {
-                Icon::new(mode_glyph(&mode))
-                    .size(px(12.))
-                    .text_color(theme.warning)
+            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(model))
+            .children(effort.map(|effort| {
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(effort)
             }))
+            .children(mode.map(|mode| pill(&mode, cx)))
             .child(
                 Icon::new(Glyph::ChevronUp)
                     .size(px(12.))
@@ -627,7 +619,6 @@ impl Dock {
             .ghost()
             .small()
             .selected(self.picking)
-            .tooltip(told)
             .child(content)
     }
 }
@@ -730,40 +721,22 @@ impl Render for Dock {
                 .read(cx)
                 .active()
                 .is_some_and(|chat| !chat.queued().is_empty());
-        // The field grows upward with what is written; the buttons stay by its last line, in its
-        // middle: a line of the field is 36px high (a 20px line with 8px above and below), a small
-        // button 24px.
-        let by_last_line = px((36. - 24.) / 2.);
-        let row = h_flex()
+        // The field has a line of its own, the bar's width, and grows upward with what is written;
+        // under it the agent button, and the bar's buttons at the other end.
+        let writing = div()
             .px(px(7.))
-            .py(px(6.))
-            .items_end()
-            .gap_1()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .mb(by_last_line)
-                    .child(picker)
-                    .child(div().w(px(1.)).h(px(20.)).mx_1().bg(theme.border)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(can_edit_queued, |this| this.key_context(QUEUE))
-                    .on_action(cx.listener(|this, _: &EditQueued, window, cx| {
-                        this.edit_queued(window, cx);
-                    }))
-                    .child(field),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .mb(by_last_line)
-                    .child(clip)
-                    .children(stop)
-                    .child(chat),
-            );
+            .pt(px(4.))
+            .when(can_edit_queued, |this| this.key_context(QUEUE))
+            .on_action(cx.listener(|this, _: &EditQueued, window, cx| {
+                this.edit_queued(window, cx);
+            }))
+            .child(field);
+        let tools = h_flex()
+            .px(px(7.))
+            .pb(px(6.))
+            .justify_between()
+            .child(picker)
+            .child(h_flex().gap_1().child(clip).children(stop).child(chat));
         let attached = self.attached(cx);
         let queue = self.queue(cx);
         let theme = cx.theme();
@@ -794,7 +767,8 @@ impl Render for Dock {
             }))
             .children(queue)
             .children(attached)
-            .child(row);
+            .child(writing)
+            .child(tools);
 
         div()
             .absolute()
@@ -1092,6 +1066,29 @@ fn modes(choice: &Choice, agents: &Entity<Agents>, cx: &App) -> impl IntoElement
             )
     });
     v_flex().gap_0p5().children(rows)
+}
+
+// The mode on the agent button, amber when it goes on without asking.
+fn pill(mode: &Pick, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let risky = mode.is_risky();
+    h_flex()
+        .gap_1()
+        .h(px(18.))
+        .px(px(6.))
+        .rounded(px(4.))
+        .text_xs()
+        .when(risky, |pill| {
+            pill.text_color(theme.warning)
+                .bg(theme.warning.opacity(0.12))
+        })
+        .when(!risky, |pill| {
+            pill.text_color(theme.muted_foreground)
+                .border_1()
+                .border_color(theme.border)
+        })
+        .child(Icon::new(mode_glyph(mode)).size(px(10.)))
+        .child(mode.name.clone())
 }
 
 fn mode_glyph(mode: &Pick) -> Glyph {
