@@ -17,11 +17,12 @@ use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMen
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, DispatchPhase, Div, ElementId,
+    Entity, EventEmitter, FollowMode, FontWeight, HighlightStyle, HitboxBehavior, Hsla,
+    InteractiveElement as _, IntoElement, ListAlignment, ListState, ObjectFit, ParentElement as _,
+    Render, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled as _, StyledImage as _, StyledText, Subscription, WeakEntity, Window,
-    div, img, prelude::*, px, relative,
+    canvas, div, img, list, prelude::*, px, relative,
 };
 
 use crate::agents::{Agents, now};
@@ -61,8 +62,12 @@ pub struct ChatWindow {
     unfolded: HashSet<(u64, usize)>,
     // The message just copied, by chat and place in it: its button tells so for a moment.
     copied: Option<(u64, usize)>,
-    scroll: ScrollHandle,
+    // The conversation, drawn an entry at a time: only those in sight are laid out, so a long chat
+    // scrolls as lightly as a short one. It follows what comes in while it is at its end.
+    thread: ListState,
+    // The chat the conversation shows, and how many rows it holds: each entry, then its foot.
     shown: Option<u64>,
+    rows: usize,
     // The list of chats is open.
     panel: bool,
     _subs: Vec<Subscription>,
@@ -77,13 +82,12 @@ impl ChatWindow {
         workspace: SharedString,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subs = vec![cx.observe(&agents, |this: &mut Self, _, cx| {
-            // The conversation follows what comes in, unless the dev scrolled up to read.
-            if this.at_bottom() {
-                this.scroll.scroll_to_bottom();
-            }
-            cx.notify();
-        })];
+        let subs = vec![cx.observe(&agents, |_: &mut Self, _, cx| cx.notify())];
+        // Drawn this far past the window, so the entries scrolling in are already laid out. Every
+        // entry is measured once when the chat is shown, so the wheel goes as far as the chat does
+        // however fast it turns; after that only those in sight are laid out again.
+        let thread = ListState::new(0, ListAlignment::Top, px(800.)).measure_all();
+        thread.set_follow_mode(FollowMode::Tail);
         Self {
             agents,
             project,
@@ -95,8 +99,9 @@ impl ChatWindow {
             groups: HashMap::new(),
             unfolded: HashSet::new(),
             copied: None,
-            scroll: ScrollHandle::new(),
+            thread,
             shown: None,
+            rows: 0,
             panel: false,
             _subs: subs,
         }
@@ -104,8 +109,34 @@ impl ChatWindow {
 
     // Opened again: the picked chat shows from its end.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
-        self.scroll.scroll_to_bottom();
+        self.to_end();
         cx.notify();
+    }
+
+    // The conversation shows its end and follows what comes in, until the dev scrolls up to read.
+    fn to_end(&self) {
+        self.thread.set_follow_mode(FollowMode::Tail);
+    }
+
+    // The rows of the conversation as the chat in front has them: another chat starts over from
+    // its end; entries that came in are added, the foot after them measured again.
+    fn sync(&mut self, cx: &App) {
+        let chat = self.agents.read(cx).active();
+        let id = chat.map(Chat::id);
+        let rows = chat
+            .filter(|chat| chat.turns() > 0)
+            .map_or(0, |chat| chat.entries().len() + 1);
+        if id != self.shown || rows < self.rows {
+            self.shown = id;
+            self.thread.reset(rows);
+            self.to_end();
+        } else if rows > self.rows {
+            match self.rows.checked_sub(1) {
+                Some(foot) => self.thread.splice(foot..self.rows, rows - foot),
+                None => self.thread.splice(0..0, rows),
+            }
+        }
+        self.rows = rows;
     }
 
     // What a message says goes to the clipboard, its button telling so for a moment.
@@ -219,16 +250,10 @@ impl ChatWindow {
         self.panel
     }
 
-    fn at_bottom(&self) -> bool {
-        let max = self.scroll.max_offset().y;
-        let at = -self.scroll.offset().y;
-        max - at < px(48.)
-    }
-
     pub fn pick(&mut self, id: u64, cx: &mut Context<Self>) {
         self.deleting = None;
         self.agents.update(cx, |agents, cx| agents.pick(id, cx));
-        self.scroll.scroll_to_bottom();
+        self.to_end();
     }
 
     pub fn new_chat(&mut self, cx: &mut Context<Self>) {
@@ -555,7 +580,6 @@ impl ChatWindow {
     }
 
     fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
         let theme = cx.theme();
         let agents = self.agents.read(cx);
         let chat = agents.active();
@@ -577,7 +601,12 @@ impl ChatWindow {
         let place = chat.map_or_else(|| (self.project)(cx), |chat| chat.project().to_path_buf());
 
         let body: AnyElement = match chat.filter(|chat| chat.turns() > 0) {
-            Some(chat) => self.thread(chat, agents, &view, cx).into_any_element(),
+            Some(_) => list(
+                self.thread.clone(),
+                cx.processor(|this, ix, _, cx| this.thread_row(ix, cx)),
+            )
+            .size_full()
+            .into_any_element(),
             None => v_flex()
                 .size_full()
                 .items_center()
@@ -642,11 +671,10 @@ impl ChatWindow {
             )
             .child(
                 div()
-                    .id("thread")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
+                    .child(wheel(self.thread.clone()))
                     .child(body),
             )
     }
@@ -764,120 +792,149 @@ impl ChatWindow {
             .into_any_element()
     }
 
-    fn thread(
+    // A row of the conversation, as the list asks for it while laying out what is in sight: an
+    // entry, or the foot after the last one. Each sits in the column the conversation reads in,
+    // the room above it keeping the entries apart.
+    fn thread_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let agents = self.agents.read(cx);
+        let Some(chat) = agents.active() else {
+            return div().into_any_element();
+        };
+        let column = v_flex().w_full().max_w(px(780.)).mx_auto().px_6();
+        let column = match chat.entries().get(ix) {
+            Some(entry) => {
+                let column = if ix == 0 {
+                    column.pt_8()
+                } else {
+                    column.pt_5()
+                };
+                column.child(self.entry(chat, agents, ix, entry, &view, cx))
+            }
+            None => column
+                .pb(px(168.))
+                .children(self.waiting(chat, cx).map(|row| div().pt_5().child(row))),
+        };
+        // A row is laid out on its own: the column centres in the width of one around it.
+        div().w_full().child(column).into_any_element()
+    }
+
+    fn entry(
         &self,
         chat: &Chat,
         agents: &Agents,
+        ix: usize,
+        entry: &Entry,
         view: &WeakEntity<Self>,
         cx: &App,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
         let theme = cx.theme();
         let working = chat.is_working();
         let count = chat.entries().len();
-        let entries = chat
-            .entries()
-            .iter()
-            .enumerate()
-            .map(|(ix, entry)| match entry {
-                Entry::You(message) => self.you(chat.id(), message, ix, view, cx),
-                Entry::Switch(agent) => h_flex()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(div().flex_1().h(px(1.)).bg(theme.border))
-                    .child(AgentLogo::new(agent.clone()).size(px(16.)))
-                    .child(format!("Switched to {}", agents.agent_name(agent)))
-                    .child(div().flex_1().h(px(1.)).bg(theme.border))
-                    .into_any_element(),
-                Entry::Reply(reply) => {
-                    let live = working && ix + 1 == count;
-                    let runs = reply.runs();
-                    let last = runs.len().saturating_sub(1);
-                    let said = runs.iter().any(|run| matches!(run, Run::Text(..)));
-                    let parts = runs.iter().enumerate().map(|(n, run)| match run {
-                        Run::Text(at, text) => prose(
-                            ElementId::Name(format!("text-{}-{ix}-{at}", chat.id()).into()),
-                            text,
-                            cx,
-                        ),
-                        Run::Steps(_, steps) if steps.len() == 1 => {
-                            self.step(chat, steps[0], live, Rail::default(), view, cx)
-                        }
-                        Run::Steps(at, steps) => {
-                            self.steps(chat, (ix, *at), steps, live, live && n == last, view, cx)
-                        }
-                    });
-                    let foot: Option<AnyElement> = match reply.end() {
-                        Some(end) => {
-                            let (glyph, tint) = match end {
-                                End::Done => (Glyph::Check, theme.success),
-                                End::Stopped => (Glyph::Square, theme.muted_foreground),
-                                End::Failed(_) => (Glyph::CircleAlert, theme.danger),
-                            };
-                            Some(
-                                h_flex()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(glyph).size(px(12.)).text_color(tint))
-                                    .child(format!("{} · {}", reply.summary(), clock(reply.secs())))
-                                    .when(said, |foot| {
-                                        foot.child(self.copy_button(chat.id(), ix, view))
-                                    })
-                                    .into_any_element(),
-                            )
-                        }
-                        None if live
-                            && (agents.is_thinking(chat.id())
-                                || !reply.steps().any(|step| {
-                                    matches!(step.status(), Status::Pending | Status::Running)
-                                })) =>
-                        {
-                            Some(
-                                h_flex()
-                                    .gap_2()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Spinner::new())
-                                    .child("Thinking…")
-                                    .into_any_element(),
-                            )
-                        }
-                        None => None,
-                    };
-                    let unasked = reply.is_unasked().then(|| {
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Went on by itself")
-                    });
-                    let entry = h_flex()
-                        .id(ElementId::Name(format!("reply-{}-{ix}", chat.id()).into()))
-                        .group(ENTRY)
-                        .items_start()
-                        .gap_3()
-                        .child(AgentLogo::new(reply.agent().to_owned()))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2()
-                                .children(unasked)
-                                .children(parts)
-                                .children(foot),
-                        );
-                    if !said {
-                        return entry.into_any_element();
+        match entry {
+            Entry::You(message) => self.you(chat.id(), message, ix, view, cx),
+            Entry::Switch(agent) => h_flex()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(div().flex_1().h(px(1.)).bg(theme.border))
+                .child(AgentLogo::new(agent.clone()).size(px(16.)))
+                .child(format!("Switched to {}", agents.agent_name(agent)))
+                .child(div().flex_1().h(px(1.)).bg(theme.border))
+                .into_any_element(),
+            Entry::Reply(reply) => {
+                let live = working && ix + 1 == count;
+                let runs = reply.runs();
+                let last = runs.len().saturating_sub(1);
+                let said = runs.iter().any(|run| matches!(run, Run::Text(..)));
+                let parts = runs.iter().enumerate().map(|(n, run)| match run {
+                    Run::Text(at, text) => prose(
+                        ElementId::Name(format!("text-{}-{ix}-{at}", chat.id()).into()),
+                        text,
+                        cx,
+                    ),
+                    Run::Steps(_, steps) if steps.len() == 1 => {
+                        self.step(chat, steps[0], live, Rail::default(), view, cx)
                     }
-                    entry
-                        .context_menu(self.copy_menu(chat.id(), ix, "Copy reply", view))
-                        .into_any_element()
+                    Run::Steps(at, steps) => {
+                        self.steps(chat, (ix, *at), steps, live, live && n == last, view, cx)
+                    }
+                });
+                let foot: Option<AnyElement> = match reply.end() {
+                    Some(end) => {
+                        let (glyph, tint) = match end {
+                            End::Done => (Glyph::Check, theme.success),
+                            End::Stopped => (Glyph::Square, theme.muted_foreground),
+                            End::Failed(_) => (Glyph::CircleAlert, theme.danger),
+                        };
+                        Some(
+                            h_flex()
+                                .gap_1p5()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(Icon::new(glyph).size(px(12.)).text_color(tint))
+                                .child(format!("{} · {}", reply.summary(), clock(reply.secs())))
+                                .when(said, |foot| {
+                                    foot.child(self.copy_button(chat.id(), ix, view))
+                                })
+                                .into_any_element(),
+                        )
+                    }
+                    None if live
+                        && (agents.is_thinking(chat.id())
+                            || !reply.steps().any(|step| {
+                                matches!(step.status(), Status::Pending | Status::Running)
+                            })) =>
+                    {
+                        Some(
+                            h_flex()
+                                .gap_2()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(Spinner::new())
+                                .child("Thinking…")
+                                .into_any_element(),
+                        )
+                    }
+                    None => None,
+                };
+                let unasked = reply.is_unasked().then(|| {
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("Went on by itself")
+                });
+                let entry = h_flex()
+                    .id(ElementId::Name(format!("reply-{}-{ix}", chat.id()).into()))
+                    .group(ENTRY)
+                    .items_start()
+                    .gap_3()
+                    .child(AgentLogo::new(reply.agent().to_owned()))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .children(unasked)
+                            .children(parts)
+                            .children(foot),
+                    );
+                if !said {
+                    return entry.into_any_element();
                 }
-            });
-        // Once the agent is done, what it left in the background still runs: it comes back to the
-        // chat when that ends.
+                entry
+                    .context_menu(self.copy_menu(chat.id(), ix, "Copy reply", view))
+                    .into_any_element()
+            }
+        }
+    }
+
+    // Once the agent is done, what it left in the background still runs: it comes back to the
+    // chat when that ends.
+    fn waiting(&self, chat: &Chat, cx: &App) -> Option<impl IntoElement + use<>> {
+        let theme = cx.theme();
         let background = chat.background().count();
-        let waiting = (!working && background > 0).then(|| {
+        (!chat.is_working() && background > 0).then(|| {
             h_flex()
                 .gap_3()
                 // Under the words of the replies, past the width of the agent's logo.
@@ -893,17 +950,7 @@ impl ChatWindow {
                             n => format!("{n} commands still running in the background"),
                         }),
                 )
-        });
-        v_flex()
-            .w_full()
-            .max_w(px(780.))
-            .mx_auto()
-            .px_6()
-            .pt_8()
-            .pb(px(168.))
-            .gap_5()
-            .children(entries)
-            .children(waiting)
+        })
     }
 
     // Steps taken one after another, under a line that tells what they did. The group is open
@@ -1415,11 +1462,7 @@ impl ChatWindow {
 
 impl Render for ChatWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = self.agents.read(cx).chats().active_id();
-        if active != self.shown {
-            self.shown = active;
-            self.scroll.scroll_to_bottom();
-        }
+        self.sync(cx);
         let list = self.panel.then(|| self.list(cx));
         div()
             .relative()
@@ -1427,6 +1470,34 @@ impl Render for ChatWindow {
             .child(self.conversation(cx))
             .children(list)
     }
+}
+
+// A notch of the wheel moves the conversation a line of the window's text, as far as a scrolling
+// div goes, where the list alone would go 20px. A move in pixels, as a touchpad's, is left to it.
+fn wheel(thread: ListState) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            let line = window.line_height();
+            let view = window.current_view();
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                let ScrollDelta::Lines(lines) = event.delta else {
+                    return;
+                };
+                if phase != DispatchPhase::Capture
+                    || lines.y.abs() < lines.x.abs()
+                    || !hitbox.should_handle_scroll(window)
+                {
+                    return;
+                }
+                thread.scroll_by(-line * lines.y);
+                cx.stop_propagation();
+                cx.notify(view);
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 // How a chat is doing, under its title.
