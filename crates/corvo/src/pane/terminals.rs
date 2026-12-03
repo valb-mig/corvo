@@ -172,6 +172,14 @@ impl Terminals {
         self.focus(window, cx);
     }
 
+    pub fn draft(&mut self, dir: &Path, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let name = line.split_whitespace().next().map(str::to_owned);
+        if let Some(session) = self.open(Some(dir.to_path_buf()), name, window, cx) {
+            session.type_line(line, false);
+        }
+        self.focus(window, cx);
+    }
+
     pub fn show(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.iter().any(|tab| tab.id == id) {
             self.shown = Some(id);

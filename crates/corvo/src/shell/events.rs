@@ -110,7 +110,6 @@ impl Shell {
         self.show_terminal(window, cx);
     }
 
-    // An image sent in a chat opens in the code, in the chat window's place.
     pub(super) fn on_chats(
         &mut self,
         _: &Entity<ChatWindow>,
@@ -118,12 +117,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match event {
-            chats::Event::Open(path) => {
-                self.close_chat(window, cx);
-                self.code.update(cx, |code, cx| code.open(path, window, cx));
-            }
-        }
+        let chats::Event::Type(dir, line) = event;
+        self.terminals
+            .update(cx, |terminals, cx| terminals.draft(dir, line, window, cx));
+        self.show_terminal(window, cx);
     }
 
     pub(super) fn on_git(
