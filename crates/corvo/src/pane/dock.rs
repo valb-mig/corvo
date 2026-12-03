@@ -33,6 +33,7 @@ pub enum Event {
 }
 
 const WIDTH: f32 = 680.;
+const CLEAR: f32 = 16.;
 // How many lines the field shows at most before it scrolls.
 const ROWS: usize = 5;
 
@@ -54,6 +55,7 @@ pub struct Dock {
     picker: Entity<Picker>,
     picking: bool,
     chatting: bool,
+    aside: f32,
     // The chat window, which tells whether the dev scrolled up from the end of the conversation.
     chats: Entity<ChatWindow>,
     hint: SharedString,
@@ -109,6 +111,7 @@ impl Dock {
             picker,
             picking: false,
             chatting: false,
+            aside: 0.,
             chats,
             hint: SharedString::default(),
             _subs: subs,
@@ -302,6 +305,10 @@ impl Dock {
                 .await;
             this.update(cx, |this, cx| this.keep_draft(cx)).ok();
         }));
+    }
+
+    pub fn set_aside(&mut self, width: f32) {
+        self.aside = width;
     }
 
     pub fn set_chatting(&mut self, chatting: bool, cx: &mut Context<Self>) {
@@ -804,14 +811,14 @@ impl Render for Dock {
             )
         });
 
-        div()
+        h_flex()
             .absolute()
             .left_0()
             .right_0()
             .bottom(px(20.))
-            .flex()
-            .justify_center()
+            .child(div().flex_1())
             .child(v_flex().w(px(WIDTH)).children(latest).child(bar))
+            .child(div().flex_1().min_w(px(self.aside + CLEAR)))
     }
 }
 

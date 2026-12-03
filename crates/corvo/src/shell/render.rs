@@ -23,7 +23,7 @@ use crate::pane::git::Tab as GitTab;
 use super::{Shell, Side};
 
 impl Shell {
-    // The code over the home: the tabs, and the panel floating on their right with the file tree,
+    // The code over the home: the tabs, and the panel on their right with the file tree,
     // the active file's outline nested under its row.
     pub(super) fn overlay(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // The tree is drawn again only when it changes, not on each key typed beside it.
@@ -60,15 +60,11 @@ impl Shell {
                 Side::Search => self.finds.clone().into_any_element(),
             };
             Drawer::new("code-panel")
-                .width(self.panel_width())
+                .width(drawer::WIDE)
                 .child(tabs)
                 .child(div().flex_1().min_h_0().child(inside))
         });
-        let body = div()
-            .relative()
-            .size_full()
-            .child(self.code.clone())
-            .children(panel);
+        let body = drawer::beside(self.code.clone(), panel);
         let bar = WindowBar::new(Glyph::Code, "Code").panel(
             self.panel,
             "Files and search (Ctrl+B)",
@@ -98,7 +94,7 @@ impl Shell {
         let bar = WindowBar::new(Glyph::MessageSquare, "Chat")
             .subtitle(subtitle)
             .panel(
-                self.chats.read(cx).has_panel(),
+                self.chats.read(cx).aside().is_some(),
                 "Chats (Ctrl+B)",
                 self.panel_button(cx),
             );
@@ -124,10 +120,10 @@ impl Shell {
         if let Some(tools) = tools {
             bar = bar.tool(tools);
         }
-        // Each screen but the conflicts floats its list on the right.
+        // Each screen but the conflicts has its list on the right.
         if let Some(tooltip) = tab.panel() {
             bar = bar.panel(
-                self.git.read(cx).has_panel(cx),
+                self.git.read(cx).aside(cx).is_some(),
                 tooltip,
                 self.panel_button(cx),
             );
@@ -149,7 +145,7 @@ impl Shell {
         let bar = WindowBar::new(Glyph::Terminal, "Terminal")
             .subtitle(terminals.subtitle())
             .panel(
-                terminals.has_panel(),
+                terminals.aside().is_some(),
                 "Terminals (Ctrl+B)",
                 self.panel_button(cx),
             );
@@ -323,6 +319,8 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.code.read(cx).is_shown();
+        let aside = self.aside(cx).unwrap_or_default();
+        self.dock.update(cx, |dock, _| dock.set_aside(aside));
         let overlay = if shown {
             Some(self.overlay(cx).into_any_element())
         } else {

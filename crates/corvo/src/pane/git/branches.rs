@@ -18,7 +18,7 @@ use super::parts::{apart, ask_name, badge, group, note, pill, row};
 use super::{Ctx, Tab};
 use crate::palette::{Offer, finds};
 
-// How wide the list of branches and tags floats on the right.
+// How wide the list of branches and tags on the right is.
 const PANEL: f32 = 360.;
 
 // What is picked on the list.
@@ -29,7 +29,7 @@ enum Pick {
 }
 
 // The branch picked in the middle, set against a base, the branch checked out by default, as a
-// pull request would show it; and floating on the right the branches of the repository shown,
+// pull request would show it; and on the right the branches of the repository shown,
 // here and on its remotes, and its tags.
 pub struct Branches {
     ctx: Ctx,
@@ -71,8 +71,8 @@ impl Branches {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(PANEL)
     }
 
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -603,7 +603,6 @@ impl Branches {
             .flex_shrink_0()
             .gap_2p5()
             .px_4()
-            .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
             .py_3()
             .border_b_1()
             .border_color(theme.border)
@@ -699,6 +698,6 @@ impl Render for Branches {
                         .child(self.list(cx)),
                 )
         });
-        div().relative().size_full().child(body).children(panel)
+        drawer::beside(body, panel)
     }
 }

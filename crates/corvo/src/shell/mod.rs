@@ -105,7 +105,7 @@ pub struct Shell {
     // The files of every project linked, for the home's palette, with the projects walked.
     home_files: Option<(Vec<PathBuf>, Rc<Vec<Listed>>)>,
     home_search: Search,
-    // The panel floating on the right of the code, with the file tree: opened and closed with
+    // The panel on the right of the code, with the file tree: opened and closed with
     // ctrl-b or the button of the window's bar.
     panel: bool,
     _subs: Vec<Subscription>,

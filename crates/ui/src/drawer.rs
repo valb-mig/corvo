@@ -2,21 +2,14 @@ use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled as _, Window, px,
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement,
+    RenderOnce, SharedString, Styled as _, Window, div, px,
 };
-
-use crate::motion;
 
 // The width of a drawer, and of one that needs more room, as one with lines of code in it.
 pub const WIDTH: f32 = 280.;
 pub const WIDE: f32 = 360.;
-// The gap between a drawer and the edges of the window it floats in.
-pub const INSET: f32 = 8.;
 
-// A panel floating over the right of a window, over what the window holds instead of beside
-// it, so nothing moves when it opens or closes. The window's bar opens and closes it, and so
-// does ctrl-b.
 #[derive(IntoElement)]
 pub struct Drawer {
     id: ElementId,
@@ -48,36 +41,24 @@ impl ParentElement for Drawer {
 impl RenderOnce for Drawer {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        // It slides in from the right edge as it opens.
         v_flex()
-            .id(self.id.clone())
-            .absolute()
-            .top(px(INSET))
-            .bottom(px(INSET))
-            .right(px(INSET))
+            .id(self.id)
+            .flex_shrink_0()
+            .h_full()
             .w(px(self.width))
-            .occlude()
             .overflow_hidden()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
+            .border_l_1()
+            .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
-            .shadow_lg()
             .children(self.children)
-            .with_animation(self.id, motion::opening(), |drawer, delta| {
-                drawer.right(px(INSET - 16. * (1. - delta))).opacity(delta)
-            })
     }
 }
 
-// The room a header under a drawer leaves on its right, so what is there stays in sight.
-pub fn room() -> gpui_kit::Pixels {
-    room_of(WIDTH)
-}
-
-// The room a drawer this wide takes on the right of what it floats over.
-pub fn room_of(width: f32) -> gpui_kit::Pixels {
-    px(width + 2. * INSET)
+pub fn beside(body: impl IntoElement, drawer: Option<Drawer>) -> Div {
+    h_flex()
+        .size_full()
+        .child(div().relative().flex_1().min_w_0().h_full().child(body))
+        .children(drawer)
 }
 
 // The tabs along the top of a drawer that holds more than one panel.

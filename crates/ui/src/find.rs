@@ -78,8 +78,6 @@ pub struct FindBar {
     case: bool,
     replacing: bool,
     count: Count,
-    // How far from the right edge it keeps, so a drawer there leaves it in sight.
-    right: gpui_kit::Pixels,
     on_case: Option<Handler>,
     on_toggle: Option<Handler>,
     on_prev: Option<Handler>,
@@ -97,7 +95,6 @@ impl FindBar {
             case: false,
             replacing: false,
             count: Count::Idle,
-            right: px(INSET),
             on_case: None,
             on_toggle: None,
             on_prev: None,
@@ -120,12 +117,6 @@ impl FindBar {
 
     pub fn count(mut self, count: Count) -> Self {
         self.count = count;
-        self
-    }
-
-    // Keeps clear of a drawer this wide on the right.
-    pub fn clear_of(mut self, room: gpui_kit::Pixels) -> Self {
-        self.right = room + px(INSET);
         self
     }
 
@@ -260,7 +251,7 @@ impl RenderOnce for FindBar {
             .id("find-bar")
             .absolute()
             .top(px(INSET))
-            .right(self.right)
+            .right(px(INSET))
             .w(px(WIDTH))
             .items_start()
             .gap_1()

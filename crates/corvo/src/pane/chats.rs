@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use corvo_domain::{Chat, End, Entry, Message, Run, Status, Step, StepKind, ago, tally};
 use corvo_ui::agent::{AgentLogo, Sign, diff_lines, step_glyph};
-use corvo_ui::drawer::Drawer;
+use corvo_ui::drawer::{self, Drawer};
 use corvo_ui::field;
 use corvo_ui::file_icon::FolderIcon;
 use corvo_ui::spinner::Spinner;
@@ -44,7 +44,7 @@ const ENTRY: &str = "entry";
 const COPIED: Duration = Duration::from_millis(1500);
 
 // The chats of the workspace in a window over the home: the picked chat's conversation, the
-// agent bar over its foot, and the list of chats in a panel floating on its right, opened and
+// agent bar over its foot, and the list of chats in a panel on its right, opened and
 // closed with ctrl-b or the button of the window's bar. Its palette searches the chats and
 // starts a new one.
 pub struct ChatWindow {
@@ -259,8 +259,8 @@ impl ChatWindow {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(drawer::WIDTH)
     }
 
     // Opens the list of chats, or closes it; tells whether it is open now.
@@ -332,7 +332,7 @@ impl ChatWindow {
         format!("{} · {count}", self.workspace)
     }
 
-    fn list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn list(&self, cx: &mut Context<Self>) -> Drawer {
         let theme = cx.theme();
         let agents = self.agents.read(cx);
         let chats = agents.chats();
@@ -1489,11 +1489,7 @@ impl Render for ChatWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(cx);
         let list = self.panel.then(|| self.list(cx));
-        div()
-            .relative()
-            .size_full()
-            .child(self.conversation(cx))
-            .children(list)
+        drawer::beside(self.conversation(cx), list)
     }
 }
 

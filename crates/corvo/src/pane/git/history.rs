@@ -27,7 +27,7 @@ use crate::palette::{Offer, finds};
 // The height of a commit's row, and the room each lane of the graph takes.
 const ROW: f32 = 28.;
 const LANE: f32 = 14.;
-// How wide the list of commits floats on the right, and the most of a row the names pointing at
+// How wide the list of commits on the right is, and the most of a row the names pointing at
 // a commit take, so its message keeps some room.
 const PANEL: f32 = 480.;
 const REFS: f32 = 170.;
@@ -35,7 +35,7 @@ const REFS: f32 = 170.;
 const SETTLE: Duration = Duration::from_millis(250);
 
 // The history of the repository shown: the commit picked in the middle, with its message, where
-// it is, what can be done to it, its files and their patch; and floating on the right its commits
+// it is, what can be done to it, its files and their patch; and on the right its commits
 // newest first, with the graph of the branches beside them, filtered by a text or by a branch, or
 // the reflog.
 pub struct History {
@@ -105,8 +105,8 @@ impl History {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(PANEL)
     }
 
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -642,7 +642,6 @@ impl History {
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
-                    .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .child(
                         div()
                             .text_base()
@@ -794,11 +793,7 @@ impl Render for History {
                 .child(self.head(cx))
                 .child(self.list(cx))
         });
-        div()
-            .relative()
-            .size_full()
-            .child(self.detail(cx))
-            .children(panel)
+        drawer::beside(self.detail(cx), panel)
     }
 }
 

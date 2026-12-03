@@ -18,11 +18,11 @@ use super::Ctx;
 use super::parts::{PatchView, ago_text, ask_name, group, lines, note, pill, stat_row};
 use crate::palette::{Offer, finds};
 
-// How wide the list of stashes floats on the right.
+// How wide the list of stashes on the right is.
 const PANEL: f32 = 380.;
 
 // The work put aside in the repository shown: the stash picked in the middle, with its files and
-// patch, to apply, pop, drop or turn into a branch; and floating on the right each stash with
+// patch, to apply, pop, drop or turn into a branch; and on the right each stash with
 // what it was saved as, where and when. Stash changes puts aside what changed now, with a
 // message.
 pub struct Stashes {
@@ -68,8 +68,8 @@ impl Stashes {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(PANEL)
     }
 
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -390,7 +390,6 @@ impl Stashes {
                     .flex_shrink_0()
                     .gap_2()
                     .px_4()
-                    .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
@@ -543,6 +542,6 @@ impl Render for Stashes {
                         .child(list),
                 )
         });
-        div().relative().size_full().child(detail).children(panel)
+        drawer::beside(detail, panel)
     }
 }

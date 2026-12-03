@@ -314,7 +314,7 @@ impl Shell {
             code::Event::Emptied => {
                 self.files
                     .update(cx, |files, cx| files.follow(None, None, window, cx));
-                self.set_panel(true, cx);
+                self.panel = true;
                 self.rest(window, cx);
             }
             // The keys go back to the window, not to the editor gone.

@@ -91,7 +91,7 @@ impl Tab {
         }
     }
 
-    // What the panel floating on the right of this screen lists, said on the button of the
+    // What the panel on the right of this screen lists, said on the button of the
     // window's bar; the conflicts have none.
     pub fn panel(self) -> Option<&'static str> {
         Some(match self {
@@ -326,15 +326,14 @@ impl GitWindow {
         self.pick_repo(root, cx);
     }
 
-    // Whether the list of the screen shown floats open on the right.
-    pub fn has_panel(&self, cx: &App) -> bool {
+    pub fn aside(&self, cx: &App) -> Option<f32> {
         match self.tab {
-            Tab::Changes => self.changes.read(cx).has_panel(),
-            Tab::History => self.history.read(cx).has_panel(),
-            Tab::Branches => self.branches.read(cx).has_panel(),
-            Tab::Stash => self.stashes.read(cx).has_panel(),
-            Tab::Worktrees => self.worktrees.read(cx).has_panel(),
-            Tab::Conflicts => false,
+            Tab::Changes => self.changes.read(cx).aside(),
+            Tab::History => self.history.read(cx).aside(),
+            Tab::Branches => self.branches.read(cx).aside(),
+            Tab::Stash => self.stashes.read(cx).aside(),
+            Tab::Worktrees => self.worktrees.read(cx).aside(),
+            Tab::Conflicts => None,
         }
     }
 

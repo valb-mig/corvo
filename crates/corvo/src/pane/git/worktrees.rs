@@ -19,7 +19,7 @@ use super::{Ctx, Event};
 use crate::agents::Agents;
 use crate::palette::{Offer, finds};
 
-// How wide the list of worktrees floats on the right.
+// How wide the list of worktrees on the right is.
 const PANEL: f32 = 420.;
 
 // A worktree as the list shows it: the folder, and how it stands as git last read it there.
@@ -32,7 +32,7 @@ struct Tree {
 
 // The folders checked out from the repository shown: the main one and those added with git
 // worktree, an agent's among them. Each shows its branch, what changed in it and how far it went
-// from the main branch, and the chat working in it, on a list floating on the right; the one
+// from the main branch, and the chat working in it, on a list on the right; the one
 // picked is set against the main branch in the middle, to review what was done there and merge
 // it.
 pub struct Worktrees {
@@ -89,8 +89,8 @@ impl Worktrees {
             .any(|t| self.chat_in(&t.tree.path, cx).is_some_and(Chat::is_working))
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(PANEL)
     }
 
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -516,7 +516,6 @@ impl Worktrees {
                     .flex_shrink_0()
                     .gap_2p5()
                     .px_4()
-.when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
@@ -710,6 +709,6 @@ impl Render for Worktrees {
                         }),
                 )
         });
-        div().relative().size_full().child(detail).children(panel)
+        drawer::beside(detail, panel)
     }
 }
