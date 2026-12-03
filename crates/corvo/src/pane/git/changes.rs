@@ -23,11 +23,11 @@ use super::parts::{self, PatchView, badge, group, lines, note, row};
 use super::{Ctx, Event, Tab};
 use crate::palette::{Offer, finds};
 
-// How wide the list of changed files floats on the right.
+// How wide the list of changed files on the right is.
 const PANEL: f32 = 316.;
 
 // The changes of the repository shown: the patch of the file picked, staged or not, in the
-// middle, and floating on the right the files staged and those not, with the box the commit is
+// middle, and on the right the files staged and those not, with the box the commit is
 // written in under them. A hunk stages, or unstages, by the button beside its first line, and
 // lines picked in the gutter by the buttons on top.
 pub struct Changes {
@@ -79,8 +79,8 @@ impl Changes {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(PANEL)
     }
 
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -660,7 +660,6 @@ impl Changes {
             .flex_shrink_0()
             .border_b_1()
             .border_color(theme.border)
-            .when(self.panel, |head| head.pr(drawer::room_of(PANEL)))
             .child(
                 h_flex()
                     .min_w_0()
@@ -853,11 +852,7 @@ impl Render for Changes {
                 )
                 .child(self.commit_box(cx))
         });
-        div()
-            .relative()
-            .size_full()
-            .child(self.patch_view(cx))
-            .children(panel)
+        drawer::beside(self.patch_view(cx), panel)
     }
 }
 

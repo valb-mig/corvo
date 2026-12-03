@@ -27,7 +27,7 @@ pub struct WindowBar {
     on_close: Option<Handler>,
 }
 
-// The button that opens and closes the panel floating on the right of the window.
+// The button that opens and closes the panel on the right of the window.
 struct Panel {
     open: bool,
     tooltip: SharedString,

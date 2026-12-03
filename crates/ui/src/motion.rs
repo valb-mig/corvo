@@ -13,7 +13,7 @@ use gpui_kit::{Animation, ease_out_quint};
 // How long a glide takes.
 pub const TIME: Duration = Duration::from_millis(180);
 
-// How what opens over the window comes in (a window over the home, its palette, a drawer):
+// How what opens over the window comes in (a palette, a drawer):
 // quickly, settling softly. GPUI runs it, and with the desktop's reduced motion on, shows it
 // already in place.
 pub fn opening() -> Animation {

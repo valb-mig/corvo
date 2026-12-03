@@ -52,7 +52,7 @@ struct Tab {
 }
 
 // The terminals of the workspace in a window over the home: the screen of the one picked, and the
-// list of them in a panel floating on its right, opened and closed with ctrl-b or the button of
+// list of them in a panel on its right, opened and closed with ctrl-b or the button of
 // the window's bar, with a button for a new one. It takes turns with the code, the chats and git
 // over the home. A terminal goes when its shell ends, or when the dev closes it.
 pub struct Terminals {
@@ -90,8 +90,8 @@ impl Terminals {
         self.focus.focus(window, cx);
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(drawer::WIDTH)
     }
 
     // Opens the list of terminals, or closes it; tells whether it is open now.
@@ -168,6 +168,14 @@ impl Terminals {
     pub fn exec(&mut self, name: &str, line: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(session) = self.open(None, Some(name.to_owned()), window, cx) {
             session.type_line(line, true);
+        }
+        self.focus(window, cx);
+    }
+
+    pub fn draft(&mut self, dir: &Path, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let name = line.split_whitespace().next().map(str::to_owned);
+        if let Some(session) = self.open(Some(dir.to_path_buf()), name, window, cx) {
+            session.type_line(line, false);
         }
         self.focus(window, cx);
     }
@@ -460,7 +468,7 @@ impl Terminals {
         cx.notify();
     }
 
-    fn panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn panel(&self, cx: &mut Context<Self>) -> Drawer {
         let theme = cx.theme();
         let view = cx.entity().downgrade();
         let adder = view.clone();
@@ -659,15 +667,10 @@ fn shell() -> String {
 impl Render for Terminals {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
-        let right = if self.panel {
-            f32::from(drawer::room())
-        } else {
-            14.
-        };
         let inset = Inset {
             left: 14.,
             top: 10.,
-            right,
+            right: 14.,
             bottom: AGENT_BAR,
         };
         let body = match self.session() {
@@ -693,6 +696,6 @@ impl Render for Terminals {
             .on_scroll(cx.listener(Self::wheel))
             .child(body);
         let panel = self.panel.then(|| self.panel(cx));
-        div().relative().size_full().child(grid).children(panel)
+        drawer::beside(grid, panel)
     }
 }

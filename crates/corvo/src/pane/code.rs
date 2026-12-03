@@ -8,7 +8,7 @@ use corvo_domain::{Change, Content, Doc, Finder, Hunk, HunkMark, Lang, Workbench
 use corvo_lsp::Hub;
 use corvo_ui::crumbs::Crumbs;
 use corvo_ui::find::{Count, FindBar};
-use corvo_ui::{drawer, editor, field, notice, tab, viewer};
+use corvo_ui::{editor, field, notice, tab, viewer};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Replace, RopeExt as _, Search};
 use gpui_kit::{
@@ -84,8 +84,6 @@ pub struct Code {
     lines: HashMap<PathBuf, u32>,
     find: Option<Find>,
     finding: bool,
-    // How wide the drawer open over the right of the code is; the find bar keeps clear of it.
-    beside_panel: Option<f32>,
     // Where the tabs scroll to, and the tab last brought in sight there: a tab made active, by a
     // click or a file opened from elsewhere, scrolls into sight once.
     tab_scroll: ScrollHandle,
@@ -119,7 +117,6 @@ impl Code {
             lines: HashMap::new(),
             find: None,
             finding: false,
-            beside_panel: None,
             tab_scroll: ScrollHandle::new(),
             revealed: None,
             _repos: watch,
@@ -503,13 +500,6 @@ impl Code {
         cx.notify();
     }
 
-    pub fn beside_panel(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
-        if self.beside_panel != width {
-            self.beside_panel = width;
-            cx.notify();
-        }
-    }
-
     // What is selected in the file in front, when it is on one line.
     pub fn selected_line(&self, cx: &App) -> Option<String> {
         let (_, state) = self.active_in(cx)?;
@@ -691,7 +681,7 @@ impl Code {
                 view.update(cx, |this, cx| f(this, window, cx)).ok();
             }
         };
-        let mut bar = FindBar::new(&find.query, &find.replace)
+        let bar = FindBar::new(&find.query, &find.replace)
             .case(find.case)
             .replacing(find.replacing)
             .count(self.count(cx))
@@ -702,9 +692,6 @@ impl Code {
             .on_replace(on(|this, window, cx| this.replace(false, window, cx)))
             .on_replace_all(on(|this, window, cx| this.replace(true, window, cx)))
             .on_close(on(Self::close_find));
-        if let Some(width) = self.beside_panel {
-            bar = bar.clear_of(drawer::room_of(width));
-        }
         Some(bar.into_any_element())
     }
 

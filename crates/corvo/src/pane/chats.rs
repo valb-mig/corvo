@@ -1,11 +1,16 @@
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use corvo_domain::{Chat, End, Entry, Message, Run, Status, Step, StepKind, ago, tally};
+use corvo_domain::{
+    Chat, End, Entry, Message, Run, Status, Step, StepKind, ago, image_mime, images, links, shell,
+    tally,
+};
 use corvo_ui::agent::{AgentLogo, Sign, diff_lines, step_glyph};
-use corvo_ui::drawer::Drawer;
+use corvo_ui::drawer::{self, Drawer};
 use corvo_ui::field;
 use corvo_ui::file_icon::FolderIcon;
 use corvo_ui::spinner::Spinner;
@@ -15,7 +20,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, DispatchPhase, Div, ElementId,
     Entity, EventEmitter, FollowMode, FontWeight, HighlightStyle, HitboxBehavior, Hsla,
@@ -29,11 +34,11 @@ use crate::agents::{Agents, now};
 use crate::pane::dock::{Project, clock, one_line, relative as from_project};
 
 pub enum Event {
-    // An image sent in the chat, to see in the code.
-    Open(PathBuf),
+    Type(PathBuf, String),
 }
 
 const OUTPUT: usize = 60;
+const LINK: usize = 48;
 // The side of an image sent in the chat.
 const IMAGE: f32 = 120.;
 // The lines a long message of the dev shows until it is unfolded.
@@ -44,7 +49,7 @@ const ENTRY: &str = "entry";
 const COPIED: Duration = Duration::from_millis(1500);
 
 // The chats of the workspace in a window over the home: the picked chat's conversation, the
-// agent bar over its foot, and the list of chats in a panel floating on its right, opened and
+// agent bar over its foot, and the list of chats in a panel on its right, opened and
 // closed with ctrl-b or the button of the window's bar. Its palette searches the chats and
 // starts a new one.
 pub struct ChatWindow {
@@ -223,13 +228,28 @@ impl ChatWindow {
         view: &WeakEntity<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let view = view.clone();
+        let agents = self.agents.clone();
         move |menu, window, cx| {
             let view = view.clone();
-            selection(menu, window, cx).item(PopupMenuItem::new(whole).icon(Glyph::Copy).on_click(
-                move |_, _, cx| {
-                    view.update(cx, |this, cx| this.copy(chat, ix, cx)).ok();
-                },
-            ))
+            let mut menu = selection(menu, window, cx).item(
+                PopupMenuItem::new(whole)
+                    .icon(Glyph::Copy)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.copy(chat, ix, cx)).ok();
+                    }),
+            );
+            let text = said(&agents, chat, ix, cx).unwrap_or_default();
+            for link in links(&text) {
+                let link = link.to_owned();
+                menu = menu.item(
+                    PopupMenuItem::new(format!("Copy {}", short(&link)))
+                        .icon(Glyph::Copy)
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                        }),
+                );
+            }
+            menu
         }
     }
 
@@ -259,8 +279,8 @@ impl ChatWindow {
         }
     }
 
-    pub fn has_panel(&self) -> bool {
-        self.panel
+    pub fn aside(&self) -> Option<f32> {
+        self.panel.then_some(drawer::WIDTH)
     }
 
     // Opens the list of chats, or closes it; tells whether it is open now.
@@ -332,7 +352,7 @@ impl ChatWindow {
         format!("{} · {count}", self.workspace)
     }
 
-    fn list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn list(&self, cx: &mut Context<Self>) -> Drawer {
         let theme = cx.theme();
         let agents = self.agents.read(cx);
         let chats = agents.chats();
@@ -704,7 +724,7 @@ impl ChatWindow {
             )
     }
 
-    // What the dev wrote: the images above, each opening in the code, and the words under them,
+    // What the dev wrote: the images above and the words under them,
     // a long message folded to its first lines.
     fn you(
         &self,
@@ -715,7 +735,7 @@ impl ChatWindow {
         cx: &App,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (border, muted, secondary) = (theme.border, theme.muted_foreground, theme.secondary);
+        let (border, secondary) = (theme.border, theme.secondary);
         let images = (!message.images.is_empty()).then(|| {
             h_flex()
                 .max_w(relative(0.78))
@@ -723,38 +743,8 @@ impl ChatWindow {
                 .justify_end()
                 .gap_2()
                 .children(message.images.iter().enumerate().map(|(n, path)| {
-                    let view = view.clone();
-                    let open = path.clone();
-                    div()
-                        .id(ElementId::Name(format!("image-{ix}-{n}").into()))
-                        .size(px(IMAGE))
-                        .rounded(px(10.))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(border)
-                        .bg(secondary)
-                        .cursor_pointer()
-                        .child(
-                            img(path.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Cover)
-                                .with_fallback(move || {
-                                    v_flex()
-                                        .size_full()
-                                        .items_center()
-                                        .justify_center()
-                                        .gap_1()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(Icon::new(Glyph::ImageOff).size(px(18.)))
-                                        .child("Missing")
-                                        .into_any_element()
-                                }),
-                        )
-                        .on_click(move |_, _, cx| {
-                            view.update(cx, |_, cx| cx.emit(Event::Open(open.clone())))
-                                .ok();
-                        })
+                    let id = ElementId::Name(format!("image-{ix}-{n}").into());
+                    thumb(id, path.clone(), cx)
                 }))
         });
         let key = (chat, ix);
@@ -873,16 +863,39 @@ impl ChatWindow {
                 let last = runs.len().saturating_sub(1);
                 let said = runs.iter().any(|run| matches!(run, Run::Text(..)));
                 let parts = runs.iter().enumerate().map(|(n, run)| match run {
-                    Run::Text(at, text) => prose(
-                        ElementId::Name(format!("text-{}-{ix}-{at}", chat.id()).into()),
-                        text,
-                        cx,
-                    ),
-                    Run::Steps(_, steps) if steps.len() == 1 => {
-                        self.step(chat, steps[0], live, Rail::default(), view, cx)
-                    }
+                    Run::Text(at, text) => v_flex()
+                        .gap_2()
+                        .child(prose(
+                            ElementId::Name(format!("text-{}-{ix}-{at}", chat.id()).into()),
+                            text,
+                            chat.project(),
+                            view,
+                            cx,
+                        ))
+                        .children(pictures(chat, images(text), (ix, *at), cx))
+                        .into_any_element(),
                     Run::Steps(at, steps) => {
-                        self.steps(chat, (ix, *at), steps, live, live && n == last, view, cx)
+                        let group = match steps.as_slice() {
+                            [step] => self.step(chat, step, live, Rail::default(), view, cx),
+                            _ => self.steps(
+                                chat,
+                                (ix, *at),
+                                steps,
+                                live,
+                                live && n == last,
+                                view,
+                                cx,
+                            ),
+                        };
+                        let seen = steps
+                            .iter()
+                            .filter(|step| touches(step))
+                            .filter_map(|step| step.target());
+                        v_flex()
+                            .gap_2()
+                            .child(group)
+                            .children(pictures(chat, seen, (ix, *at), cx))
+                            .into_any_element()
                     }
                 });
                 let foot: Option<AnyElement> = match reply.end() {
@@ -1489,11 +1502,7 @@ impl Render for ChatWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(cx);
         let list = self.panel.then(|| self.list(cx));
-        div()
-            .relative()
-            .size_full()
-            .child(self.conversation(cx))
-            .children(list)
+        drawer::beside(self.conversation(cx), list)
     }
 }
 
@@ -1622,6 +1631,56 @@ struct Rail {
     below: bool,
 }
 
+fn thumb(id: ElementId, path: PathBuf, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    div()
+        .id(id)
+        .size(px(IMAGE))
+        .rounded(px(10.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.secondary)
+        .cursor_pointer()
+        .child(
+            img(path.clone())
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(move || {
+                    v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(Icon::new(Glyph::ImageOff).size(px(18.)))
+                        .child("Missing")
+                        .into_any_element()
+                }),
+        )
+        .on_click(move |_, window, cx| expand(path.clone(), window, cx))
+}
+
+fn expand(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    window.open_dialog(cx, move |dialog, window, _| {
+        let room = window.viewport_size();
+        dialog.title(name.clone()).w(room.width * 0.8).child(
+            h_flex().justify_center().child(
+                img(path.clone())
+                    .max_w_full()
+                    .max_h(room.height * 0.7)
+                    .object_fit(ObjectFit::ScaleDown),
+            ),
+        )
+    });
+}
+
 // What a message of the chat says, to copy: the dev's words, or the agent's without its steps.
 fn said(agents: &Entity<Agents>, chat: u64, ix: usize, cx: &App) -> Option<String> {
     match agents.read(cx).chats().get(chat)?.entries().get(ix)? {
@@ -1679,24 +1738,101 @@ fn copies(step: &Step) -> Vec<(&'static str, String)> {
 
 // The words of the agent: what the chat is read for, a size over its steps and brighter than
 // them, with code in them in mono.
-fn prose(id: ElementId, text: &str, cx: &App) -> AnyElement {
+fn prose(
+    id: ElementId,
+    text: &str,
+    dir: &Path,
+    view: &WeakEntity<ChatWindow>,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
+    let (dir, view) = (dir.to_path_buf(), view.clone());
     div()
         .text_size(px(14.))
         .line_height(relative(1.6))
         .text_color(theme.foreground)
         .child(
-            TextView::markdown(id, text.to_owned()).inline_code_style(
-                StyleRefinement::default()
-                    .font_family(theme.mono_font_family.clone())
-                    .text_size(px(12.5))
-                    .px(px(4.))
-                    .rounded(px(4.))
-                    .bg(theme.secondary)
-                    .text_color(bright(cx)),
-            ),
+            TextView::markdown(id, text.to_owned())
+                .inline_code_style(
+                    StyleRefinement::default()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_size(px(12.5))
+                        .px(px(4.))
+                        .rounded(px(4.))
+                        .bg(theme.secondary)
+                        .text_color(bright(cx)),
+                )
+                .code_block_actions(move |block, _, cx| {
+                    let command = shell(block.lang().as_deref(), &block.code());
+                    div().children(command.map(|command| run_button(&dir, command, &view, cx)))
+                }),
         )
         .into_any_element()
+}
+
+fn run_button(dir: &Path, command: String, view: &WeakEntity<ChatWindow>, cx: &App) -> Button {
+    let mut hasher = DefaultHasher::new();
+    command.hash(&mut hasher);
+    let (dir, view) = (dir.to_path_buf(), view.clone());
+    Button::new(ElementId::NamedInteger("run".into(), hasher.finish()))
+        .ghost()
+        .xsmall()
+        .font_family(cx.theme().font_family.clone())
+        .icon(Glyph::SquareTerminal)
+        .label("Run in terminal")
+        .tooltip("Typed in a terminal in the chat's folder, for you to press Enter")
+        .on_click(move |_, _, cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(Event::Type(dir.clone(), command.clone()));
+            })
+            .ok();
+        })
+}
+
+fn pictures<'a>(
+    chat: &Chat,
+    paths: impl IntoIterator<Item = &'a str>,
+    (ix, at): (usize, usize),
+    cx: &App,
+) -> Option<Div> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        let path = locate(path, chat.project());
+        if image_mime(&path).is_some() && path.is_file() && !found.contains(&path) {
+            found.push(path);
+        }
+    }
+    (!found.is_empty()).then(|| {
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(found.into_iter().enumerate().map(|(n, path)| {
+                let id = ElementId::Name(format!("picture-{}-{ix}-{at}-{n}", chat.id()).into());
+                thumb(id, path, cx)
+            }))
+    })
+}
+
+fn touches(step: &Step) -> bool {
+    matches!(
+        step.kind(),
+        StepKind::Read | StepKind::Edit | StepKind::Move
+    )
+}
+
+fn locate(path: &str, project: &Path) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => project.join(path),
+    }
+}
+
+fn short(link: &str) -> String {
+    let bare = link.split_once("://").map_or(link, |(_, rest)| rest);
+    match bare.char_indices().nth(LINK) {
+        Some((at, _)) => format!("{}…", &bare[..at]),
+        None => bare.to_owned(),
+    }
 }
 
 // What stands out in a step's line: the program a command runs, the name of a file.

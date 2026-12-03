@@ -9,10 +9,10 @@ use corvo_ui::titlebar::TitleBar;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button as Trigger, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 
 use crate::home::{self, Facts, Home};
@@ -290,25 +290,6 @@ impl Frame {
         )
     }
 
-    // The middle of the bar on top: the window in front in a workspace, the app's name on the
-    // list of workspaces.
-    fn title(&self, cx: &App) -> AnyElement {
-        let Stage::Shell { shell, .. } = &self.stage else {
-            return SharedString::from("corvo").into_any_element();
-        };
-        let front = shell.read(cx).in_front(cx);
-        let muted = cx.theme().muted_foreground;
-        h_flex()
-            .gap_1p5()
-            .child(
-                Icon::new(shell::glyph(front))
-                    .size(px(14.))
-                    .text_color(muted),
-            )
-            .child(front.name())
-            .into_any_element()
-    }
-
     // The project in front, beside the workspace's name while in a workspace.
     fn front(&self, cx: &App) -> Option<AnyElement> {
         let Stage::Shell { shell, .. } = &self.stage else {
@@ -326,16 +307,18 @@ impl Render for Frame {
             Stage::Shell { shell, .. } => shell.clone().into_any_element(),
         };
 
+        let mut bar = TitleBar::new()
+            .on_close(move |window, cx| {
+                view.update(cx, |frame, cx| frame.close(window, cx)).ok();
+            })
+            .children(self.crumbs(cx));
+        if let Stage::Home(_) = self.stage {
+            bar = bar.title("corvo");
+        }
+
         v_flex()
             .size_full()
-            .child(
-                TitleBar::new()
-                    .on_close(move |window, cx| {
-                        view.update(cx, |frame, cx| frame.close(window, cx)).ok();
-                    })
-                    .children(self.crumbs(cx))
-                    .title(self.title(cx)),
-            )
+            .child(bar)
             .child(div().flex_1().min_h_0().child(body))
     }
 }

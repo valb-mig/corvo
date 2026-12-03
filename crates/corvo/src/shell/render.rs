@@ -8,15 +8,13 @@ use corvo_ui::keys::{
     GitWorktrees,
 };
 use corvo_ui::language_icon::LanguageIcon;
-use corvo_ui::motion;
 use corvo_ui::statusbar::{Action, Popup, StatusBar};
 use corvo_ui::window_bar::{PaletteField, WindowBar};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, v_flex};
 use gpui_kit::{
-    AnimationExt as _, AnyElement, AnyView, App, Context, ElementId, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, StyleRefinement, Styled as _, Window,
-    div, px,
+    AnyElement, AnyView, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StyleRefinement, Styled as _, Window, div,
 };
 
 use crate::palette::{self, Offer};
@@ -24,13 +22,8 @@ use crate::pane::git::Tab as GitTab;
 
 use super::{Shell, Side};
 
-// The room above and below a window over the home.
-const GAP: f32 = 32.;
-// How far a window rises into place as it opens.
-const RISE: f32 = 12.;
-
 impl Shell {
-    // The code over the home: the tabs, and the panel floating on their right with the file tree,
+    // The code over the home: the tabs, and the panel on their right with the file tree,
     // the active file's outline nested under its row.
     pub(super) fn overlay(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // The tree is drawn again only when it changes, not on each key typed beside it.
@@ -67,15 +60,11 @@ impl Shell {
                 Side::Search => self.finds.clone().into_any_element(),
             };
             Drawer::new("code-panel")
-                .width(self.panel_width())
+                .width(drawer::WIDE)
                 .child(tabs)
                 .child(div().flex_1().min_h_0().child(inside))
         });
-        let body = div()
-            .relative()
-            .size_full()
-            .child(self.code.clone())
-            .children(panel);
+        let body = drawer::beside(self.code.clone(), panel);
         let bar = WindowBar::new(Glyph::Code, "Code").panel(
             self.panel,
             "Files and search (Ctrl+B)",
@@ -105,7 +94,7 @@ impl Shell {
         let bar = WindowBar::new(Glyph::MessageSquare, "Chat")
             .subtitle(subtitle)
             .panel(
-                self.chats.read(cx).has_panel(),
+                self.chats.read(cx).aside().is_some(),
                 "Chats (Ctrl+B)",
                 self.panel_button(cx),
             );
@@ -131,10 +120,10 @@ impl Shell {
         if let Some(tools) = tools {
             bar = bar.tool(tools);
         }
-        // Each screen but the conflicts floats its list on the right.
+        // Each screen but the conflicts has its list on the right.
         if let Some(tooltip) = tab.panel() {
             bar = bar.panel(
-                self.git.read(cx).has_panel(cx),
+                self.git.read(cx).aside(cx).is_some(),
                 tooltip,
                 self.panel_button(cx),
             );
@@ -156,7 +145,7 @@ impl Shell {
         let bar = WindowBar::new(Glyph::Terminal, "Terminal")
             .subtitle(terminals.subtitle())
             .panel(
-                terminals.has_panel(),
+                terminals.aside().is_some(),
                 "Terminals (Ctrl+B)",
                 self.panel_button(cx),
             );
@@ -172,12 +161,6 @@ impl Shell {
         self.window("terminal", bar, body, ask, Self::close_terminal, cx)
     }
 
-    // A window over the home, which steps back behind a dimmed layer: its bar along the top, with
-    // the field of its palette in the middle, and what it holds under it; the palette, while open,
-    // under the bar with what it offers. Esc, the bar's × or a click on the dimmed home puts the
-    // window away. Opening, the home dims and the window rises a little into place, fading in;
-    // the dimmed layer is the same for every window, so going from one to another only brings the
-    // new one in.
     pub(super) fn window(
         &self,
         id: &'static str,
@@ -189,8 +172,7 @@ impl Shell {
     ) -> impl IntoElement + use<> {
         let palette = offers.map(|offers| self.palette(placeholder, offers, None, cx));
         let theme = cx.theme();
-        let (dimmed, closer) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let opener = cx.entity().downgrade();
+        let (closer, opener) = (cx.entity().downgrade(), cx.entity().downgrade());
         let field = PaletteField::new(placeholder).on_click(move |window, cx| {
             opener
                 .update(cx, |shell, cx| {
@@ -198,59 +180,18 @@ impl Shell {
                 })
                 .ok();
         });
-        let scrim = div()
-            .id("window-scrim")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .bg(theme.background.opacity(0.75))
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                dimmed.update(cx, |shell, cx| close(shell, window, cx)).ok();
-            })
-            .with_animation("window-dim", motion::opening(), |scrim, delta| {
-                scrim.opacity(delta)
-            });
         let bar = bar.center(field).on_close(move |window, cx| {
             closer.update(cx, |shell, cx| close(shell, window, cx)).ok();
         });
-        let panel = v_flex()
+        v_flex()
             .id(id)
-            .absolute()
-            .top(px(GAP))
-            .bottom(px(GAP))
-            .left(px(48.))
-            .right(px(48.))
-            .occlude()
+            .relative()
+            .size_full()
             .overflow_hidden()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
             .bg(theme.background)
             .child(bar)
             .child(div().flex_1().min_h_0().child(body))
             .children(palette)
-            // Top and bottom move together, so what the window holds keeps its size: a terminal
-            // is not resized on every frame.
-            .with_animation(
-                ElementId::Name(format!("{id}-rise").into()),
-                motion::opening(),
-                |panel, delta| {
-                    let rise = RISE * (1. - delta);
-                    panel
-                        .top(px(GAP + rise))
-                        .bottom(px(GAP - rise))
-                        .opacity(delta)
-                },
-            );
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .child(scrim)
-            .child(panel)
     }
 
     // The branch of the project in front, and how many files changed in its repository; a
@@ -378,6 +319,8 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.code.read(cx).is_shown();
+        let aside = self.aside(cx).unwrap_or_default();
+        self.dock.update(cx, |dock, _| dock.set_aside(aside));
         let overlay = if shown {
             Some(self.overlay(cx).into_any_element())
         } else {
@@ -501,12 +444,10 @@ impl Render for Shell {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    // The home is drawn again only when it changes, not on each key or blink of
-                    // the window over it: with many folders open it is most of a frame.
-                    .child(
+                    .children((!self.scene.over_home(shown)).then(|| {
                         AnyView::from(self.home.clone())
-                            .cached(StyleRefinement::default().size_full()),
-                    )
+                            .cached(StyleRefinement::default().size_full())
+                    }))
                     .children(overlay)
                     .child(self.dock.clone()),
             )

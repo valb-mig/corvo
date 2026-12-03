@@ -69,7 +69,8 @@ impl Shell {
             .active()
             .map(|doc| doc.path().to_path_buf());
         if active.is_none() {
-            self.set_panel(true, cx);
+            self.panel = true;
+            self.focus.focus(window, cx);
         }
         let line = active
             .as_deref()
@@ -106,7 +107,7 @@ impl Shell {
     pub(super) fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keep = self.scene.palette().is_some();
         if self.code.read(cx).is_shown() {
-            self.set_panel(!self.panel, cx);
+            self.panel = !self.panel;
             if !self.panel && !keep {
                 self.code.update(cx, |code, cx| code.focus(window, cx));
             }
@@ -135,25 +136,19 @@ impl Shell {
         true
     }
 
-    // The drawer of the code, open or not; the find bar over the code keeps clear of it.
-    pub(super) fn set_panel(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.panel = open;
-        let width = open.then(|| self.panel_width());
-        self.code
-            .update(cx, |code, cx| code.beside_panel(width, cx));
-    }
-
-    // The search shows lines of code, and takes more room than the tree.
-    pub(super) fn panel_width(&self) -> f32 {
-        match self.side {
-            Side::Files => drawer::WIDTH,
-            Side::Search => drawer::WIDE,
+    pub(super) fn aside(&self, cx: &App) -> Option<f32> {
+        match self.in_front(cx) {
+            Front::Home => None,
+            Front::Code => self.panel.then_some(drawer::WIDE),
+            Front::Chat => self.chats.read(cx).aside(),
+            Front::Git => self.git.read(cx).aside(cx),
+            Front::Terminal => self.terminals.read(cx).aside(),
         }
     }
 
     pub(super) fn set_side(&mut self, side: Side, cx: &mut Context<Self>) {
         self.side = side;
-        self.set_panel(true, cx);
+        self.panel = true;
         cx.notify();
     }
 
@@ -302,6 +297,7 @@ impl Shell {
             self.close_chat(window, cx);
         }
         self.scene.bring(Over::Git);
+        self.rest(window, cx);
         self.repos.update(cx, |repos, cx| repos.refresh(cx));
         self.git.update(cx, |git, cx| git.reread(cx));
         cx.notify();
