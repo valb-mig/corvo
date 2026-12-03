@@ -11,10 +11,10 @@ use corvo_ui::keys::{RemovePicked, RenamePicked};
 use corvo_ui::tree::{Event as TreeEvent, Item, Panel, Row, State};
 use corvo_ui::{field, notice};
 use gpui_kit::assets::IconName as Glyph;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::Enter;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString, Styled as _,
@@ -109,6 +109,7 @@ pub struct Files {
     repos: Entity<Repos>,
     state: Entity<State>,
     dirs: Rc<HashSet<SharedString>>,
+    ignored: Rc<HashSet<SharedString>>,
     outline: Outline,
     marks: Rc<HashMap<SharedString, Mark>>,
     naming: Option<Naming>,
@@ -136,6 +137,7 @@ impl Files {
             repos,
             state,
             dirs: Rc::default(),
+            ignored: Rc::default(),
             outline: Outline::default(),
             marks: Rc::default(),
             naming: None,
@@ -607,13 +609,15 @@ impl Files {
             outline: &self.outline,
             making,
             dirs: HashSet::new(),
+            ignored: HashSet::new(),
             marks: HashMap::new(),
         };
         let items = match bench.tree() {
-            Some(tree) => build.items(tree, tree.root()),
+            Some(tree) => build.items(tree, tree.root(), false),
             None => Vec::new(),
         };
         self.dirs = Rc::new(build.dirs);
+        self.ignored = Rc::new(build.ignored);
         self.marks = Rc::new(build.marks);
 
         self.state.update(cx, |state, cx| {
@@ -629,6 +633,7 @@ impl Files {
 impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dirs = self.dirs.clone();
+        let ignored = self.ignored.clone();
         let marks = self.marks.clone();
         let here = self.outline.way.last().cloned();
         let file = self.outline.file.clone().unwrap_or_default();
@@ -695,6 +700,7 @@ impl Render for Files {
             };
             match change {
                 Some(change) => Row::tint(row, tint(change, cx), !dir),
+                None if ignored.contains(id) => Row::tint(row, cx.theme().muted_foreground, false),
                 None => row,
             }
         });
@@ -740,25 +746,30 @@ struct Build<'a> {
     outline: &'a Outline,
     making: Option<&'a Path>,
     dirs: HashSet<SharedString>,
+    ignored: HashSet<SharedString>,
     marks: HashMap<SharedString, Mark>,
 }
 
 impl Build<'_> {
-    fn items(&mut self, tree: &Tree, dir: &Path) -> Vec<Item> {
+    fn items(&mut self, tree: &Tree, dir: &Path, ignored: bool) -> Vec<Item> {
         let made = (self.making == Some(dir)).then(|| Item::new(making_id(dir), ""));
         made.into_iter()
             .chain(
                 tree.children(dir)
                     .unwrap_or_default()
                     .iter()
-                    .map(|node| self.item(tree, node)),
+                    .map(|node| self.item(tree, node, ignored)),
             )
             .collect()
     }
 
-    fn item(&mut self, tree: &Tree, node: &Node) -> Item {
+    fn item(&mut self, tree: &Tree, node: &Node, above: bool) -> Item {
         let id = id(node.path());
         let item = Item::new(id.clone(), node.name().to_owned());
+        let ignored = above || node.is_ignored();
+        if ignored {
+            self.ignored.insert(id.clone());
+        }
         if !node.is_dir() {
             let outline = self.outline;
             if outline.file.as_deref() != Some(node.path()) || outline.symbols.is_empty() {
@@ -773,7 +784,7 @@ impl Build<'_> {
             return item.child(pending(&id));
         }
         item.expanded(tree.is_open(node.path()))
-            .children(self.items(tree, node.path()))
+            .children(self.items(tree, node.path(), ignored))
     }
 
     fn symbols(&mut self, parent: &SharedString, symbols: &[Symbol]) -> Vec<Item> {
