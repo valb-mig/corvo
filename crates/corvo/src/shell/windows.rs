@@ -70,6 +70,7 @@ impl Shell {
             .map(|doc| doc.path().to_path_buf());
         if active.is_none() {
             self.set_panel(true, cx);
+            self.focus.focus(window, cx);
         }
         let line = active
             .as_deref()
@@ -302,6 +303,7 @@ impl Shell {
             self.close_chat(window, cx);
         }
         self.scene.bring(Over::Git);
+        self.rest(window, cx);
         self.repos.update(cx, |repos, cx| repos.refresh(cx));
         self.git.update(cx, |git, cx| git.reread(cx));
         cx.notify();
