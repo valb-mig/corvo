@@ -5,6 +5,11 @@ use crate::Node;
 
 pub trait Fs {
     fn list(&self, dir: &Path) -> io::Result<Vec<Node>>;
+
+    fn all(&self, dir: &Path) -> io::Result<Vec<Node>> {
+        self.list(dir)
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     fn write(&self, path: &Path, text: &str) -> io::Result<()>;
 

@@ -30,6 +30,39 @@ fn hides_git_and_respects_gitignore() {
 }
 
 #[test]
+fn all_keeps_what_git_ignores_marked() {
+    let dir = scratch("all");
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    put(
+        &dir,
+        &[
+            (".gitignore", "/target\n.env\n"),
+            (".env", ""),
+            ("target/out", ""),
+            ("main.rs", ""),
+        ],
+    );
+
+    let mut nodes = LocalFs.all(&dir).unwrap();
+    nodes.sort();
+    let marked: Vec<_> = nodes
+        .iter()
+        .map(|node| (node.name(), node.is_ignored()))
+        .collect();
+
+    assert_eq!(
+        marked,
+        [
+            ("target", true),
+            (".env", true),
+            (".gitignore", false),
+            ("main.rs", false)
+        ]
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn writes_and_reads_back() {
     let dir = scratch("rw");
     let file = dir.join("a.txt");
