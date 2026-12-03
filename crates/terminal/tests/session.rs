@@ -83,6 +83,30 @@ fn a_line_left_typed_does_not_run() {
 }
 
 #[test]
+fn lines_left_typed_do_not_run() {
+    let launch = Launch {
+        cwd: std::env::temp_dir(),
+        program: Some(("bash".to_owned(), vec!["--norc".to_owned()])),
+        size: Size::new(80, 24),
+        hide: Vec::new(),
+    };
+    let (terminal, _events) = Terminal::spawn(launch).expect("bash starts");
+
+    terminal.type_line("echo $((1 + 1))\necho $((2 + 2))", false);
+    until(&terminal, |frame| {
+        (0..frame.rows).any(|row| frame.text(row).ends_with("echo $((2 + 2))"))
+    });
+    std::thread::sleep(Duration::from_millis(200));
+
+    let frame = terminal.frame();
+    assert!(
+        !shows("2")(&frame) && !shows("4")(&frame),
+        "{}",
+        screen(&frame)
+    );
+}
+
+#[test]
 fn the_screen_takes_the_new_size() {
     let (terminal, _events) = sh();
 

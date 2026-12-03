@@ -330,36 +330,31 @@ impl Terminal {
     // Sends a paste, between the markers when the program asked for them, its line ends as the
     // Enter key sends them otherwise.
     pub fn paste(&self, text: &str) {
-        let text = if self.modes().bracketed_paste {
-            // A marker inside the paste would end it early.
-            let clean = text.replace('\x1b', "");
-            format!("\x1b[200~{clean}\x1b[201~")
-        } else {
-            text.replace("\r\n", "\r").replace('\n', "\r")
-        };
-        self.input(text.into_bytes());
+        self.input(pasted(text, self.modes().bracketed_paste).into_bytes());
     }
 
     // Types a line in the shell and runs it; with `run` false it is left typed, for the dev to
     // finish. A shell still starting gets it once it edits its line, so the line shows once,
     // after the prompt, rather than echoed above it too.
     pub fn type_line(&self, line: &str, run: bool) {
-        let mut bytes = line.as_bytes().to_vec();
-        if run {
-            bytes.push(b'\r');
-        }
-        if self.editing() {
-            self.input(bytes);
+        let lines = line.contains('\n');
+        if self.editing() && (!lines || self.modes().bracketed_paste) {
+            self.input(typed(line, run, self.modes().bracketed_paste));
             return;
         }
         let (sender, master, exited) = (self.sender.clone(), self.master, self.exited.clone());
+        let (term, line) = (self.term.clone(), line.to_owned());
+        let bracketed = move || term.lock().mode().contains(TermMode::BRACKETED_PASTE);
         std::thread::spawn(move || {
             let start = Instant::now();
-            while start.elapsed() < STARTING && !exited.load(Ordering::Acquire) && !editing(master)
+            while start.elapsed() < STARTING
+                && !exited.load(Ordering::Acquire)
+                && !(editing(master) && (!lines || bracketed()))
             {
                 std::thread::sleep(Duration::from_millis(15));
             }
             if !exited.load(Ordering::Acquire) {
+                let bytes = typed(&line, run, bracketed());
                 let _ = sender.send(Msg::Input(bytes.into()));
             }
         });
@@ -677,4 +672,24 @@ impl EventListener for Proxy {
             }
         }
     }
+}
+
+fn pasted(text: &str, bracketed: bool) -> String {
+    if bracketed {
+        format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
+    } else {
+        text.replace("\r\n", "\r").replace('\n', "\r")
+    }
+}
+
+fn typed(line: &str, run: bool, bracketed: bool) -> Vec<u8> {
+    let mut bytes = if line.contains('\n') {
+        pasted(line, bracketed).into_bytes()
+    } else {
+        line.as_bytes().to_vec()
+    };
+    if run {
+        bytes.push(b'\r');
+    }
+    bytes
 }
