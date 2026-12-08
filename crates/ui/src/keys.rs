@@ -38,11 +38,8 @@ actions!(
     ]
 );
 
-// The key context around the agent's field while Up takes back what was queued: the field is
-// empty and something waits in the queue.
 pub const QUEUE: &str = "AgentQueue";
 
-// The key context of the list of workspaces.
 pub const WORKSPACES: &str = "Workspaces";
 
 pub fn bind(keymap: &Keymap, cx: &mut App) {
@@ -51,14 +48,11 @@ pub fn bind(keymap: &Keymap, cx: &mut App) {
         .iter()
         .filter_map(|b| binding(b, cx))
         .collect();
-    // Up in the agent's empty field takes back the message queued last; anywhere else, and with
-    // nothing queued, it moves the cursor as ever.
     bindings.push(KeyBinding::new(
         "up",
         EditQueued,
         Some(&format!("{QUEUE} > Input")),
     ));
-    // In a palette, Ctrl+Enter picks the way the offer has besides Enter's.
     bindings.push(KeyBinding::new(
         "ctrl-enter",
         Confirm { secondary: true },

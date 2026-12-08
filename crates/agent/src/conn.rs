@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
-// What the agent sends on its own: news of a session, a question, or the end of it all.
 pub enum Incoming {
     Notification {
         method: String,
@@ -25,8 +24,6 @@ pub enum Incoming {
     Closed,
 }
 
-// One agent process, spoken to in JSON-RPC, one message per line over its stdio. Replies to what
-// was asked run on the reader's thread; the process goes with the last handle to it.
 pub struct Conn {
     out: mpsc::Sender<String>,
     next: AtomicU64,
@@ -164,7 +161,6 @@ fn write(mut stdin: ChildStdin, queue: mpsc::Receiver<String>) {
     }
 }
 
-// The agent goes with corvo, even when corvo goes without a goodbye.
 fn orphan_guard(cmd: &mut Command) {
     unsafe {
         cmd.pre_exec(|| {

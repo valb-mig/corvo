@@ -36,17 +36,12 @@ use stash::Stashes;
 use worktrees::Worktrees;
 
 pub enum Event {
-    // Asked to open a file in the code.
     Open(PathBuf),
-    // Asked to send a chat a message, starting one in this folder when none is open there.
     Ask { project: PathBuf, prompt: String },
-    // Asked to open a chat by its id.
     Chat(u64),
-    // Asked to open a terminal in a folder.
     Terminal(PathBuf),
 }
 
-// The screens of the git window, one per icon down its left side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -55,7 +50,6 @@ pub enum Tab {
     Branches,
     Stash,
     Worktrees,
-    // Only while a merge, rebase, cherry-pick or revert waits on the dev.
     Conflicts,
 }
 
@@ -91,8 +85,6 @@ impl Tab {
         }
     }
 
-    // What the panel on the right of this screen lists, said on the button of the
-    // window's bar; the conflicts have none.
     pub fn panel(self) -> Option<&'static str> {
         Some(match self {
             Tab::Changes => "Changed files (Ctrl+B)",
@@ -104,7 +96,6 @@ impl Tab {
         })
     }
 
-    // What the window's palette finds on this screen.
     pub fn ask(self) -> &'static str {
         match self {
             Tab::Changes => "Find a changed file",
@@ -117,8 +108,6 @@ impl Tab {
     }
 }
 
-// What the screens of the window need of it: the repositories, the one shown, and a way to ask
-// git to do something.
 #[derive(Clone)]
 pub struct Ctx {
     pub repos: Entity<Repos>,
@@ -136,7 +125,6 @@ impl Ctx {
         self.window.update(cx, |_, cx| cx.emit(event)).ok();
     }
 
-    // The repository shown, as git last read it.
     pub fn repo<'a>(&self, root: &Path, cx: &'a App) -> Option<&'a Repo> {
         self.repos
             .read(cx)
@@ -146,17 +134,10 @@ impl Ctx {
     }
 }
 
-// The git window: icons down its left for its screens (the changes, the history, the branches,
-// the stash, the worktrees, and the conflicts while something waits on them), the repository
-// shown picked beside its name, and fetch, pull and push on the right of its bar. It takes turns
-// with the code and the chats over the home.
 pub struct GitWindow {
     ctx: Ctx,
     tab: Tab,
-    // The repository shown: the one the project in front is in, or the first one, until another
-    // is picked.
     root: Option<PathBuf>,
-    // The project come in front, whose repository is shown as soon as git has read it.
     follow: Option<PathBuf>,
     changes: Entity<Changes>,
     history: Entity<History>,
@@ -164,7 +145,6 @@ pub struct GitWindow {
     stashes: Entity<Stashes>,
     worktrees: Entity<Worktrees>,
     conflicts: Entity<Conflicts>,
-    // A fetch, pull or push under way.
     busy: Option<&'static str>,
     _subs: Vec<Subscription>,
 }
@@ -213,31 +193,25 @@ impl GitWindow {
         self.ctx.repo(self.root.as_deref()?, cx)
     }
 
-    // Whether the conflicts screen has something to show.
     fn conflicted(&self, cx: &App) -> bool {
         self.repo(cx)
             .is_some_and(|repo| repo.doing().is_some() || repo.conflicts().next().is_some())
     }
 
-    // Read again when the window comes over the home, and every few seconds while it is there:
-    // the files may have changed meanwhile.
     pub fn reread(&mut self, cx: &mut Context<Self>) {
         self.settle(cx);
         self.load(self.tab, cx);
     }
 
-    // The repositories moved: the one shown may be gone, and what is half done may have ended.
     fn repos_moved(&mut self, cx: &mut Context<Self>) {
         let before = self.root.clone();
         self.settle(cx);
-        // The changes and the conflicts follow what git read; the others are read when shown.
         if self.root != before || matches!(self.tab, Tab::Changes | Tab::Conflicts) {
             self.load(self.tab, cx);
         }
         cx.notify();
     }
 
-    // The project in front changed: the repository it is in is shown, as soon as git has read it.
     pub fn follow(&mut self, project: PathBuf, cx: &mut Context<Self>) {
         let before = self.root.clone();
         self.follow = Some(project);
@@ -248,7 +222,6 @@ impl GitWindow {
         }
     }
 
-    // Keeps the repository shown one that is there, and the screen one there is.
     fn settle(&mut self, cx: &mut Context<Self>) {
         let repos = self.ctx.repos.read(cx);
         if let Some(root) = self
@@ -295,7 +268,6 @@ impl GitWindow {
     }
 
     pub fn pick_repo(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        // Picked by hand: the project in front no longer has a say until it changes.
         self.follow = None;
         if self.root.as_ref() == Some(&root) {
             return;
@@ -306,7 +278,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // The repository above or below the one shown, round the list.
     pub fn step_repo(&mut self, down: bool, cx: &mut Context<Self>) {
         let repos = self.ctx.repos.read(cx).repos();
         if repos.len() < 2 {
@@ -337,8 +308,6 @@ impl GitWindow {
         }
     }
 
-    // Opens the list of the screen shown, or closes it; tells whether it is open now. The
-    // conflicts have none: it goes to the changes.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
         match self.tab {
             Tab::Changes => self.changes.update(cx, |view, cx| view.toggle_panel(cx)),
@@ -353,7 +322,6 @@ impl GitWindow {
         }
     }
 
-    // Shows a changed file's patch.
     pub fn pick(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(root) = self.ctx.repos.read(cx).repo_of(&path) {
             let root = root.root().to_path_buf();
@@ -370,7 +338,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Opens a branch in the branches.
     pub fn pick_branch(&mut self, name: String, cx: &mut Context<Self>) {
         self.tab = Tab::Branches;
         self.branches
@@ -378,7 +345,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Opens a worktree in the worktrees.
     pub fn pick_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.tab = Tab::Worktrees;
         let root = self.root.clone();
@@ -389,7 +355,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Opens a stash in the stash.
     pub fn pick_stash(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.tab = Tab::Stash;
         self.stashes
@@ -397,7 +362,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Opens a file in conflict.
     pub fn pick_conflict(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.tab = Tab::Conflicts;
         self.conflicts
@@ -405,7 +369,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Opens a commit in the history.
     pub fn pick_commit(&mut self, hash: String, cx: &mut Context<Self>) {
         self.tab = Tab::History;
         self.history
@@ -413,8 +376,6 @@ impl GitWindow {
         cx.notify();
     }
 
-    // Asks git to do something to the repository shown; what can lose work asks the dev first.
-    // A fetch, pull or push says so on the bar while it runs.
     pub fn act(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
@@ -472,7 +433,6 @@ impl GitWindow {
                             notice::info(said, window, cx);
                         }
                     }
-                    // A merge or rebase that stops on conflicts goes to them.
                     Err(why) if why.to_string().contains("CONFLICT") => {
                         notice::warn("Stopped on conflicts.", window, cx);
                         this.tab = Tab::Conflicts;
@@ -487,7 +447,6 @@ impl GitWindow {
         .detach();
     }
 
-    // What a screen keeps once git did what it was asked.
     fn after(&mut self, op: &Op, cx: &mut Context<Self>) {
         if matches!(op, Op::Commit { .. }) {
             self.changes.update(cx, |changes, cx| changes.committed(cx));
@@ -495,7 +454,6 @@ impl GitWindow {
         self.load(self.tab, cx);
     }
 
-    // The repository picker, after the window's name.
     pub fn lead(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
         let repo = self.repo(cx)?;
@@ -569,7 +527,6 @@ impl GitWindow {
         )
     }
 
-    // Fetch, pull and push, with how far the branch is from its upstream.
     pub fn tools(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
         let repo = self.repo(cx)?;
@@ -644,7 +601,6 @@ impl GitWindow {
         Some(group.into_any_element())
     }
 
-    // What the window's palette offers on the screen shown.
     pub fn offers(&self, query: &str, cx: &App) -> Vec<Offer> {
         match self.tab {
             Tab::Changes => self.changes.read(cx).offers(query, cx),
@@ -709,8 +665,6 @@ impl Render for GitWindow {
     }
 }
 
-// What the dev is asked before git does something that can lose work: a title, what is lost,
-// and the button that does it.
 fn ask(op: &Op) -> Option<(String, String, String)> {
     if !op.loses_work() {
         return None;
@@ -773,7 +727,6 @@ fn ask(op: &Op) -> Option<(String, String, String)> {
     })
 }
 
-// What is said once git did it, for what shows nowhere else.
 fn said(op: &Op) -> Option<String> {
     Some(match op {
         Op::Fetch => "Fetched.".into(),

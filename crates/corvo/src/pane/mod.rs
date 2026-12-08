@@ -18,7 +18,6 @@ use corvo_ui::file_icon::FolderIcon;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{App, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
 
-// The heading over what a list holds of one project: its folder and its name.
 pub fn project_heading(project: &Path, cx: &App) -> impl IntoElement + use<> {
     let name = project
         .file_name()

@@ -25,11 +25,9 @@ enum Stage {
 
 pub struct Frame {
     spaces: Entity<Workspaces>,
-    // What the list of workspaces read of the projects, kept for when it comes back.
     facts: Entity<Facts>,
     stage: Stage,
     claims: Claims,
-    // The workspace open here, held so no other corvo opens it meanwhile.
     claim: Option<Claim>,
     _subs: Vec<Subscription>,
 }
@@ -83,7 +81,6 @@ impl Frame {
         }
     }
 
-    // The workspace held for this corvo, or a notice that another corvo has it open.
     fn claim(&self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) -> Option<Claim> {
         match self.claims.claim(id) {
             Ok(Some(claim)) => Some(claim),
@@ -118,8 +115,6 @@ impl Frame {
         self.leave(Self::home, window, cx);
     }
 
-    // Leaves the workspace for another one, which opens as the list opens it. One another corvo
-    // has open is not left for: this one stays.
     fn switch(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.stage, Stage::Shell { id: now, .. } if *now == id) {
             return;
@@ -127,7 +122,6 @@ impl Frame {
         let Some(claim) = self.claim(id, window, cx) else {
             return;
         };
-        // Let go if leaving is refused or called off.
         let claim = Rc::new(Cell::new(Some(claim)));
         let then = move |frame: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let Some(claim) = claim.take() else {
@@ -141,8 +135,6 @@ impl Frame {
         self.leave(then, window, cx);
     }
 
-    // The list of workspaces, read again for what other corvos changed in it while this one was
-    // in a workspace.
     fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.claim = None;
         if let Err(err) = self.spaces.update(cx, |spaces, _| spaces.refresh()) {
@@ -158,8 +150,6 @@ impl Frame {
         self.leave(|_, _, cx| cx.quit(), window, cx);
     }
 
-    // Leaves the workspace, then does what comes next: refused while a tab has unsaved changes,
-    // asked first while a terminal runs something, which leaving stops.
     fn leave(
         &mut self,
         then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Clone + 'static,
@@ -211,8 +201,6 @@ impl Frame {
         });
     }
 
-    // The workspace's name, on the left of the bar on top, a click listing the workspaces to
-    // switch to; none on the list of workspaces.
     fn workspace(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Stage::Shell { id: current, .. } = &self.stage else {
             return None;
@@ -270,8 +258,6 @@ impl Frame {
         )
     }
 
-    // Where the dev is, on the left of the bar on top: the workspace, then the project in front,
-    // after a slash, as a path goes on.
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let workspace = self.workspace(cx)?;
         let muted = cx.theme().muted_foreground;
@@ -290,7 +276,6 @@ impl Frame {
         )
     }
 
-    // The project in front, beside the workspace's name while in a workspace.
     fn front(&self, cx: &App) -> Option<AnyElement> {
         let Stage::Shell { shell, .. } = &self.stage else {
             return None;

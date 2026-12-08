@@ -2,17 +2,9 @@ use std::collections::HashMap;
 
 use crate::{Node, language};
 
-// What an open folder shows on the home, in blocks from top to bottom: its folders, then its
-// files changed in git, then the rest. A crowded folder piles the rest by kind, one pile for each
-// language or extension, the biggest first; a kind with too few files stays loose, and so does a
-// file with no extension. Spread out, the rest shows whole again.
-
-// A folder holding more than this many files is crowded; its folders don't count.
 pub const CROWD: usize = 3;
-// Fewer files of a kind than this don't make a pile.
 pub const FEW: usize = 3;
 
-// Files of one kind piled together, in the order the folder lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pile {
     kind: String,
@@ -37,13 +29,10 @@ pub enum Item {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Column {
-    // No block is empty.
     pub blocks: Vec<Vec<Item>>,
-    // Spread out, how many files would go back into piles.
     pub spread: Option<usize>,
 }
 
-// The column of a folder from what it holds, sorted as the folder lists them.
 pub fn column(children: &[Node], changed: impl Fn(&Node) -> bool, spread: bool) -> Column {
     let folders: Vec<Item> = children
         .iter()
@@ -88,7 +77,6 @@ pub fn column(children: &[Node], changed: impl Fn(&Node) -> bool, spread: bool) 
     Column { blocks, spread }
 }
 
-// The files that stay loose, and the piles of the rest, the biggest first; a tie goes by kind.
 fn pile(files: &[&Node]) -> (Vec<Node>, Vec<Pile>) {
     let kinds: Vec<Option<String>> = files.iter().map(|file| kind(file.name())).collect();
     let mut counts: HashMap<&str, usize> = HashMap::new();
@@ -119,8 +107,6 @@ fn pile(files: &[&Node]) -> (Vec<Node>, Vec<Pile>) {
     (loose, piles)
 }
 
-// The language a file is written in, or else its extension; a name with no extension, or a
-// dotfile, has no kind.
 fn kind(name: &str) -> Option<String> {
     if let Some(language) = language(name) {
         return Some(language.to_owned());

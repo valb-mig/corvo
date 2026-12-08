@@ -1,17 +1,11 @@
-// The trash of the dev's home, as the freedesktop.org spec keeps it: what goes there is moved
-// whole into files/, with a note in info/ of where it was and when it went, so a file manager
-// can put it back.
-
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// The error Linux gives for a move between two file systems.
 const EXDEV: i32 = 18;
 
-// Where the trash of the home is: under XDG_DATA_HOME, or ~/.local/share.
 pub fn home() -> io::Result<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .filter(|dir| !dir.is_empty())
@@ -21,9 +15,6 @@ pub fn home() -> io::Result<PathBuf> {
     Ok(data.join("Trash"))
 }
 
-// Moves a file or folder into the trash at `trash`, under a name no other there has, with the
-// note of when it went, `now` as the spec writes it; the path it has in the trash. One on
-// another file system than the trash stays where it is.
 pub fn send(path: &Path, trash: &Path, now: &str) -> io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
     let name = path
@@ -33,7 +24,6 @@ pub fn send(path: &Path, trash: &Path, now: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(&files)?;
     fs::create_dir_all(&info)?;
 
-    // The note is made first, never over another, so two moves never take the same name.
     let (kept, note, mut file) = (1..)
         .map(|n| keep_as(name.as_bytes(), n))
         .find_map(|kept| {
@@ -70,12 +60,10 @@ pub fn send(path: &Path, trash: &Path, now: &str) -> io::Result<PathBuf> {
     Ok(into)
 }
 
-// The time now, as the trash notes it: local, to the second, with no zone.
 pub fn now() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs()) as libc::time_t;
-    // SAFETY: localtime_r only writes the tm it is given, which lives through the call.
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&secs, &mut tm);
@@ -92,8 +80,6 @@ pub fn now() -> String {
     )
 }
 
-// The name kept in the trash: the first as it is, the next ones with a number before the
-// extension, as `notes.2.txt`.
 fn keep_as(name: &[u8], n: usize) -> String {
     let name = String::from_utf8_lossy(name);
     if n == 1 {
@@ -105,7 +91,6 @@ fn keep_as(name: &[u8], n: usize) -> String {
     }
 }
 
-// A path as a trash note writes it: every byte but the plain ones and `/` as %XX.
 fn encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     for &byte in bytes {

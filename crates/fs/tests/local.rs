@@ -63,8 +63,6 @@ fn files_walks_down_and_leaves_out_what_git_ignores() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// How the listing read before it kept git's rules: a walk of the folder alone by the ignore crate,
-// which reads every rule file above it each time. What git ignores must not change.
 fn walked(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = ignore::WalkBuilder::new(dir)
         .max_depth(Some(1))
@@ -139,9 +137,7 @@ fn git_rules_stop_at_the_top_of_the_repository_and_need_one() {
     );
     fs::create_dir_all(dir.join("repo/.git")).unwrap();
 
-    // No repository around the outer folder: its .gitignore says nothing, its .ignore does.
     assert_eq!(listed(&dir), [".gitignore", ".ignore", "loose", "repo"]);
-    // Inside the repository, the .gitignore above its top says nothing either.
     assert_eq!(listed(&dir.join("repo")), ["from_above", "kept"]);
     fs::remove_dir_all(dir).unwrap();
 }

@@ -11,12 +11,9 @@ use gpui_kit::{
 use crate::pane::project_heading;
 
 pub enum Event {
-    // A script picked, to run in a terminal in the project it is of.
     Run(PathBuf, Script),
 }
 
-// The scripts of the projects linked, under each project and the file each comes from, as the
-// status bar opens them; a click runs one in a terminal of its own.
 #[derive(Default)]
 pub struct Scripts {
     projects: Vec<(PathBuf, Vec<Script>)>,
@@ -30,7 +27,6 @@ impl Scripts {
         cx.notify();
     }
 
-    // Each project with scripts, and its scripts.
     pub fn all(&self) -> &[(PathBuf, Vec<Script>)] {
         &self.projects
     }

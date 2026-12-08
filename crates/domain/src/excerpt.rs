@@ -1,8 +1,5 @@
 use std::ops::Range;
 
-// Pieces of a text by line: the bytes from the start of one line to the end of another, and the
-// lines where a name comes, with the name marked.
-
 pub fn span(text: &str, first: u32, last: u32) -> Option<Range<usize>> {
     if last < first {
         return None;
@@ -27,12 +24,10 @@ impl Mention {
         self.line
     }
 
-    // The line without its indent.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    // Byte ranges of the name in the text.
     pub fn marks(&self) -> &[Range<usize>] {
         &self.marks
     }

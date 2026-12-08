@@ -40,7 +40,6 @@ fn a_file_without_a_setting_loads_its_default() {
     let _ = fs::remove_dir_all(dir);
 }
 
-// A size written by hand past the bounds loads within them.
 #[test]
 fn a_size_out_of_bounds_loads_within_them() {
     let dir = scratch("bounds");

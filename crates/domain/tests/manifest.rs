@@ -34,7 +34,6 @@ fn found(files: &[(&str, &str)]) -> Vec<Manifest> {
     manifests(&disk, Path::new("/p"))
 }
 
-// Each package as `name version`, `dev` after those needed only to work on the project.
 fn packages(manifest: &Manifest) -> Vec<String> {
     manifest
         .packages()

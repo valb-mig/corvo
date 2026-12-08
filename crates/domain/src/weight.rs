@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::port::Fs;
 use crate::scan;
 
-// How much each folder of a project holds all told, as the home shows it: what git ignores and
-// the vendored and built folders scan skips are left out, so a Rust project is not its target.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Weights {
     folders: HashMap<PathBuf, Weight>,
@@ -14,7 +12,6 @@ pub struct Weights {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Weight {
     pub bytes: u64,
-    // False when the look stopped before the end of the folder: it holds more than that.
     pub whole: bool,
 }
 
@@ -24,7 +21,6 @@ impl Weights {
     }
 }
 
-// How many entries a project is looked over for, and how deep.
 const ENTRIES: usize = 200_000;
 const DEPTH: usize = 32;
 
@@ -35,7 +31,6 @@ pub fn weigh(fs: &dyn Fs, root: &Path) -> Weights {
     weights
 }
 
-// The weight of a folder, putting down that of every folder in it on the way.
 fn walk(fs: &dyn Fs, dir: &Path, depth: usize, left: &mut usize, weights: &mut Weights) -> Weight {
     let mut weight = Weight {
         bytes: 0,
@@ -63,7 +58,6 @@ fn walk(fs: &dyn Fs, dir: &Path, depth: usize, left: &mut usize, weights: &mut W
     weight
 }
 
-// A size as the cards show it: bytes, then KB, MB and GB of 1024, one decimal under 10.
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     let mut value = n as f64;

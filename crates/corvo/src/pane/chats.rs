@@ -39,19 +39,11 @@ pub enum Event {
 
 const OUTPUT: usize = 60;
 const LINK: usize = 48;
-// The side of an image sent in the chat.
 const IMAGE: f32 = 120.;
-// The lines a long message of the dev shows until it is unfolded.
 const FOLDED: usize = 8;
-// The group a message makes, so its copy button shows while the pointer is over it.
 const ENTRY: &str = "entry";
-// How long a copy button tells it copied.
 const COPIED: Duration = Duration::from_millis(1500);
 
-// The chats of the workspace in a window over the home: the picked chat's conversation, the
-// agent bar over its foot, and the list of chats in a panel on its right, opened and
-// closed with ctrl-b or the button of the window's bar. Its palette searches the chats and
-// starts a new one.
 pub struct ChatWindow {
     agents: Entity<Agents>,
     project: Project,
@@ -60,20 +52,12 @@ pub struct ChatWindow {
     deleting: Option<u64>,
     archived: bool,
     open: HashSet<(u64, String)>,
-    // Groups of steps the dev opened or folded, by chat, entry and first part; the others are
-    // open while the agent is at them.
     groups: HashMap<(u64, usize, usize), bool>,
-    // The long messages of the dev shown whole, by chat and place in it.
     unfolded: HashSet<(u64, usize)>,
-    // The message just copied, by chat and place in it: its button tells so for a moment.
     copied: Option<(u64, usize)>,
-    // The conversation, drawn an entry at a time: only those in sight are laid out, so a long chat
-    // scrolls as lightly as a short one. It follows what comes in while it is at its end.
     thread: ListState,
-    // The chat the conversation shows, and how many rows it holds: each entry, then its foot.
     shown: Option<u64>,
     rows: usize,
-    // The list of chats is open.
     panel: bool,
     _subs: Vec<Subscription>,
 }
@@ -88,9 +72,6 @@ impl ChatWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         let subs = vec![cx.observe(&agents, |_: &mut Self, _, cx| cx.notify())];
-        // Drawn this far past the window, so the entries scrolling in are already laid out. Every
-        // entry is measured once when the chat is shown, so the wheel goes as far as the chat does
-        // however fast it turns; after that only those in sight are laid out again.
         let thread = ListState::new(0, ListAlignment::Top, px(800.)).measure_all();
         thread.set_follow_mode(FollowMode::Tail);
         Self {
@@ -112,35 +93,25 @@ impl ChatWindow {
         }
     }
 
-    // Opened again: the chat stands as it was left, at its end while held there, or where the dev
-    // scrolled up to.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         cx.notify();
     }
 
-    // The conversation is held at its end, following what comes in, until the dev scrolls up to
-    // read; it stays where it was left from then on, the window closed and opened again too.
     fn to_end(&self) {
         self.thread.set_follow_mode(FollowMode::Tail);
     }
 
-    // The dev scrolled up from the end: what comes in doesn't move the conversation, and a button
-    // over the agent bar takes it back to the end.
     pub fn is_behind(&self) -> bool {
         self.rows > 0
             && !self.thread.is_following_tail()
             && self.thread.is_scrolled_to_end() != Some(true)
     }
 
-    // Back to the end, held there again.
     pub fn hold_at_end(&mut self, cx: &mut Context<Self>) {
         self.to_end();
         cx.notify();
     }
 
-    // The rows of the conversation as the chat in front has them: another chat starts over from
-    // its end; entries that came in are added, the foot after them measured again. A message the
-    // dev sent holds the conversation at its end again, to see what comes of it.
     fn sync(&mut self, cx: &App) {
         let chat = self.agents.read(cx).active();
         let id = chat.map(Chat::id);
@@ -169,7 +140,6 @@ impl ChatWindow {
         self.rows = rows;
     }
 
-    // What a message says goes to the clipboard, its button telling so for a moment.
     fn copy(&mut self, chat: u64, ix: usize, cx: &mut Context<Self>) {
         let Some(text) = said(&self.agents, chat, ix, cx) else {
             return;
@@ -191,7 +161,6 @@ impl ChatWindow {
         .detach();
     }
 
-    // The button that copies a message, there while the pointer is over the message.
     fn copy_button(
         &self,
         chat: u64,
@@ -219,7 +188,6 @@ impl ChatWindow {
             )
     }
 
-    // A right click over a message copies the words selected in it, or the whole of it.
     fn copy_menu(
         &self,
         chat: u64,
@@ -253,7 +221,6 @@ impl ChatWindow {
         }
     }
 
-    // A right click over a step copies what it ran, touched or printed, read as it is then.
     fn step_menu(
         &self,
         chat: u64,
@@ -283,10 +250,8 @@ impl ChatWindow {
         self.panel.then_some(drawer::WIDTH)
     }
 
-    // Opens the list of chats, or closes it; tells whether it is open now.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
         self.panel = !self.panel;
-        // Closed, a name being typed is kept, as when the field is left.
         if !self.panel {
             self.renamed(cx);
             self.deleting = None;
@@ -332,7 +297,6 @@ impl ChatWindow {
         cx.notify();
     }
 
-    // The name typed in goes to the chat; a blank one leaves it as it was.
     fn renamed(&mut self, cx: &mut Context<Self>) {
         let Some((id, state, _)) = self.renaming.take() else {
             return;
@@ -342,7 +306,6 @@ impl ChatWindow {
             .update(cx, |agents, cx| agents.rename(id, &title, cx));
     }
 
-    // The workspace and how many chats it has, for the window's bar.
     pub fn subtitle(&self, cx: &App) -> String {
         let chats = self.agents.read(cx).chats();
         let count = match chats.list().filter(|chat| !chat.is_archived()).count() {
@@ -724,8 +687,6 @@ impl ChatWindow {
             )
     }
 
-    // What the dev wrote: the images above and the words under them,
-    // a long message folded to its first lines.
     fn you(
         &self,
         chat: u64,
@@ -807,9 +768,6 @@ impl ChatWindow {
             .into_any_element()
     }
 
-    // A row of the conversation, as the list asks for it while laying out what is in sight: an
-    // entry, or the foot after the last one. Each sits in the column the conversation reads in,
-    // the room above it keeping the entries apart.
     fn thread_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
         let agents = self.agents.read(cx);
@@ -830,7 +788,6 @@ impl ChatWindow {
                 .pb(px(168.))
                 .children(self.waiting(chat, cx).map(|row| div().pt_5().child(row))),
         };
-        // A row is laid out on its own: the column centres in the width of one around it.
         div().w_full().child(column).into_any_element()
     }
 
@@ -967,15 +924,12 @@ impl ChatWindow {
         }
     }
 
-    // Once the agent is done, what it left in the background still runs: it comes back to the
-    // chat when that ends.
     fn waiting(&self, chat: &Chat, cx: &App) -> Option<impl IntoElement + use<>> {
         let theme = cx.theme();
         let background = chat.background().count();
         (!chat.is_working() && background > 0).then(|| {
             h_flex()
                 .gap_3()
-                // Under the words of the replies, past the width of the agent's logo.
                 .child(div().w(px(20.)).flex_shrink_0())
                 .child(
                     h_flex()
@@ -991,9 +945,6 @@ impl ChatWindow {
         })
     }
 
-    // Steps taken one after another, under a line that tells what they did. The group is open
-    // while the agent is at it and folds once the agent says something after it, unless the dev
-    // opened or folded it.
     #[allow(clippy::too_many_arguments)]
     fn steps(
         &self,
@@ -1103,10 +1054,6 @@ impl ChatWindow {
         v_flex().child(head).children(list).into_any_element()
     }
 
-    // One step in a line, under the words of the agent: smaller and greyer than them, its glyph in
-    // the color of how it went. A command reads in mono, the programs it runs brighter; a file, as
-    // the verb and its path. It opens on its change, or on the command and what it printed. On a
-    // group's rail, the line goes up and down from its glyph.
     fn step(
         &self,
         chat: &Chat,
@@ -1324,7 +1271,6 @@ impl ChatWindow {
             row = row.child(h_flex().gap_1().children(buttons));
         }
 
-        // A command still running shows the last line it printed.
         let tail = (running && !open)
             .then(|| {
                 unfence(step.output())
@@ -1390,7 +1336,6 @@ impl ChatWindow {
                     }))
                     .into_any_element()
             } else if let Some(command) = command.clone() {
-                // The command whole, as typed in a terminal, and what it printed under it.
                 let copy = command.clone();
                 let output = step.output().trim_end();
                 v_flex()
@@ -1469,7 +1414,6 @@ impl ChatWindow {
             }
         });
 
-        // A right click copies what the step ran, touched or printed.
         let row: AnyElement = if copyable(step) {
             row.context_menu(self.step_menu(chat.id(), step.id()))
                 .into_any_element()
@@ -1477,8 +1421,6 @@ impl ChatWindow {
             row.into_any_element()
         };
 
-        // The rail: from the glyph up to the step before, and down past what this one shows to
-        // the step after.
         let line = |line: Div| {
             line.absolute()
                 .left(px(RAIL_X))
@@ -1506,8 +1448,6 @@ impl Render for ChatWindow {
     }
 }
 
-// A notch of the wheel moves the conversation a line of the window's text, as far as a scrolling
-// div goes, where the list alone would go 20px. A move in pixels, as a touchpad's, is left to it.
 fn wheel(thread: ListState) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -1534,7 +1474,6 @@ fn wheel(thread: ListState) -> impl IntoElement {
     .size_full()
 }
 
-// How a chat is doing, under its title.
 fn status(chat: &Chat, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let line = h_flex()
@@ -1578,7 +1517,6 @@ fn status(chat: &Chat, cx: &App) -> AnyElement {
     }
 }
 
-// The folder a chat works in, by its name: one of the projects, or a worktree of one.
 fn folder(path: &Path) -> impl IntoElement + use<> {
     let name = path
         .file_name()
@@ -1601,7 +1539,6 @@ fn group(name: &str, cx: &App) -> impl IntoElement + use<> {
         .child(name.to_uppercase())
 }
 
-// The start of today where the dev is, in seconds since the epoch.
 fn midnight(now: u64) -> u64 {
     let time = now as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -1613,18 +1550,13 @@ fn midnight(now: u64) -> u64 {
     now.saturating_sub(into)
 }
 
-// A message too long to show whole at first: more lines than shown folded, or text enough to
-// wrap past them.
 fn is_long(text: &str) -> bool {
     text.lines().count() > FOLDED || text.chars().count() > FOLDED * 100
 }
 
-// The column of a step's glyph, and where the rail of its group runs down it.
 const RAIL: f32 = 15.;
 const RAIL_X: f32 = 7.;
 
-// Where a step sits on its group's rail: the line goes up from its glyph to the step before, and
-// down to the one after. A step alone has none.
 #[derive(Clone, Copy, Default)]
 struct Rail {
     above: bool,
@@ -1681,7 +1613,6 @@ fn expand(path: PathBuf, window: &mut Window, cx: &mut App) {
     });
 }
 
-// What a message of the chat says, to copy: the dev's words, or the agent's without its steps.
 fn said(agents: &Entity<Agents>, chat: u64, ix: usize, cx: &App) -> Option<String> {
     match agents.read(cx).chats().get(chat)?.entries().get(ix)? {
         Entry::You(message) => Some(message.text.clone()),
@@ -1690,7 +1621,6 @@ fn said(agents: &Entity<Agents>, chat: u64, ix: usize, cx: &App) -> Option<Strin
     }
 }
 
-// The words selected in the window, offered first when there are some.
 fn selection(menu: PopupMenu, window: &mut Window, cx: &mut App) -> PopupMenu {
     let selected = TextSelection::selected_text(window, cx).trim().to_owned();
     if selected.is_empty() {
@@ -1706,7 +1636,6 @@ fn selection(menu: PopupMenu, window: &mut Window, cx: &mut App) -> PopupMenu {
     .separator()
 }
 
-// What copying what a step worked on is called, by its kind.
 fn target_label(kind: StepKind) -> Option<&'static str> {
     match kind {
         StepKind::Run => Some("Copy command"),
@@ -1717,13 +1646,11 @@ fn target_label(kind: StepKind) -> Option<&'static str> {
     }
 }
 
-// Whether a step has something to copy, told without copying it.
 fn copyable(step: &Step) -> bool {
     target_label(step.kind()).is_some() && step.target().is_some()
         || !unfence(step.output()).trim().is_empty()
 }
 
-// What can be copied from a step: what it worked on, named by its kind, and what it printed.
 fn copies(step: &Step) -> Vec<(&'static str, String)> {
     let mut copies = Vec::new();
     if let (Some(label), Some(target)) = (target_label(step.kind()), step.target()) {
@@ -1736,8 +1663,6 @@ fn copies(step: &Step) -> Vec<(&'static str, String)> {
     copies
 }
 
-// The words of the agent: what the chat is read for, a size over its steps and brighter than
-// them, with code in them in mono.
 fn prose(
     id: ElementId,
     text: &str,
@@ -1835,17 +1760,14 @@ fn short(link: &str) -> String {
     }
 }
 
-// What stands out in a step's line: the program a command runs, the name of a file.
 fn bright(cx: &App) -> Hsla {
     cx.theme().foreground.opacity(0.82)
 }
 
-// What steps back in it: a flag, the folder a file is in, the glyph.
 fn faint(cx: &App) -> Hsla {
     cx.theme().muted_foreground.opacity(0.7)
 }
 
-// What a step printed, cut to its first lines.
 fn cut(output: &str) -> String {
     let lines: Vec<&str> = unfence(output).lines().collect();
     let mut text = lines[..lines.len().min(OUTPUT)].join("\n");
@@ -1855,7 +1777,6 @@ fn cut(output: &str) -> String {
     text
 }
 
-// What a step printed without the fence of markdown some agents put it in.
 fn unfence(output: &str) -> &str {
     let trimmed = output.trim();
     let Some(body) = trimmed
@@ -1864,22 +1785,17 @@ fn unfence(output: &str) -> &str {
     else {
         return output;
     };
-    // The fence's first line names the language.
     body.split_once('\n')
         .map_or(output, |(_, inner)| inner.trim_end())
 }
 
-// How a step reads in its line.
 #[derive(Debug, PartialEq, Eq)]
 enum Label {
-    // A command line, whole.
     Command(String),
-    // What it did to a file, and the file, from the chat's folder.
     Path {
         verb: String,
         path: String,
     },
-    // Its title, and what it worked on when the title doesn't say it.
     Plain {
         title: String,
         target: Option<String>,
@@ -1920,8 +1836,6 @@ enum Mark {
     Flag,
 }
 
-// The programs a command line runs and its flags, by where they are in it. A program comes first
-// and after each `&&`, `||`, `|` or `;`; a word with `=` before it sets a variable for it.
 fn command_marks(command: &str) -> Vec<(Range<usize>, Mark)> {
     let mut marks = Vec::new();
     let mut program = true;

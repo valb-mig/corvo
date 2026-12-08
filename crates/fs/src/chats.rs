@@ -7,9 +7,6 @@ use corvo_domain::{
 };
 use serde::{Deserialize, Serialize};
 
-// One file per chat, in a folder per workspace, and beside it a folder with the images sent in
-// it. A question the agent was waiting on is not kept:
-// the agent that asked it is gone with the app.
 #[derive(Deserialize, Serialize)]
 struct File {
     id: u64,
@@ -25,7 +22,6 @@ struct File {
     entries: Vec<Kept>,
 }
 
-// What the dev was writing in a chat, in a file of its own beside the chat's: `3.draft.json`.
 #[derive(Deserialize, Serialize)]
 struct KeptDraft {
     text: String,
@@ -296,7 +292,6 @@ impl JsonChats {
         Ok(Self::new(crate::store::config_dir()?.join("chats")))
     }
 
-    // How many chats a workspace keeps, by their files, none read.
     pub fn count(&self, workspace: Uuid) -> io::Result<usize> {
         let entries = match std::fs::read_dir(self.folder(workspace)) {
             Ok(entries) => entries,
@@ -312,7 +307,6 @@ impl JsonChats {
         Ok(count)
     }
 
-    // The chats of a removed workspace go with it.
     pub fn forget(&self, workspace: Uuid) -> io::Result<()> {
         gone(std::fs::remove_dir_all(self.folder(workspace)))
     }
@@ -335,7 +329,6 @@ impl JsonChats {
 }
 
 impl ChatStore for JsonChats {
-    // A file that no longer reads is left where it is, out of the list.
     fn load(&self, workspace: Uuid) -> io::Result<Vec<Chat>> {
         let dir = self.folder(workspace);
         let entries = match std::fs::read_dir(&dir) {
@@ -350,7 +343,6 @@ impl ChatStore for JsonChats {
                 continue;
             }
             if let Ok(mut chat) = read(&path) {
-                // A draft that no longer reads is only lost words.
                 if let Ok(draft) = read_draft(&self.draft(workspace, chat.id())) {
                     chat.set_draft(draft);
                 }
@@ -375,7 +367,6 @@ impl ChatStore for JsonChats {
         gone(std::fs::remove_dir_all(self.images(workspace, id)))
     }
 
-    // Numbered in the order they come: 1.png, 2.jpg…
     fn keep_image(&self, workspace: Uuid, id: u64, bytes: &[u8], ext: &str) -> io::Result<PathBuf> {
         let dir = self.images(workspace, id);
         std::fs::create_dir_all(&dir)?;
@@ -411,7 +402,6 @@ impl ChatStore for JsonChats {
         std::fs::rename(tmp, path)
     }
 
-    // Only an image kept for this chat, in its own folder, ever goes.
     fn remove_image(&self, workspace: Uuid, id: u64, path: &Path) -> io::Result<()> {
         if path.parent() != Some(self.images(workspace, id).as_path()) {
             return Ok(());
@@ -420,7 +410,6 @@ impl ChatStore for JsonChats {
     }
 }
 
-// A chat's own file, `3.json`, not its draft beside it.
 fn is_chat(path: &Path) -> bool {
     let draft = path
         .file_name()
@@ -428,7 +417,6 @@ fn is_chat(path: &Path) -> bool {
     !draft && path.extension().is_some_and(|ext| ext == "json")
 }
 
-// A chat's draft, as kept beside it.
 fn read_draft(path: &Path) -> io::Result<Draft> {
     let text = std::fs::read_to_string(path)?;
     let kept: KeptDraft = serde_json::from_str(&text).map_err(io::Error::other)?;
@@ -438,7 +426,6 @@ fn read_draft(path: &Path) -> io::Result<Draft> {
     })
 }
 
-// What is already gone needs no removing.
 fn gone(done: io::Result<()>) -> io::Result<()> {
     match done {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),

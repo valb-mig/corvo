@@ -23,7 +23,6 @@ pub enum Lang {
 
 impl Lang {
     pub fn of(path: &Path) -> Self {
-        // A justfile has no extension to tell it by, only its name, in any case: `just` finds it so.
         let name = path
             .file_name()
             .and_then(|name| name.to_str())

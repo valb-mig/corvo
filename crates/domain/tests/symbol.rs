@@ -8,7 +8,6 @@ fn names(symbols: &[Symbol]) -> Vec<&str> {
     symbols.iter().map(Symbol::name).collect()
 }
 
-// struct Spec { id, name }   impl Spec { new, id }   fn specs()   impl Display for Spec { fmt }
 fn outline() -> Vec<Symbol> {
     vec![
         sym("Spec", Kind::Struct, 0, 3).children(vec![
@@ -84,13 +83,9 @@ fn impls_inside_a_module_go_into_the_types_of_that_module() {
 fn the_path_to_a_line_goes_down_to_the_innermost_symbol_holding_it() {
     let symbols = gather_impls(outline());
 
-    // Inside new, which came from the impl into the type.
     assert_eq!(path_to(&symbols, 7), [0, 2]);
-    // On a field.
     assert_eq!(path_to(&symbols, 2), [0, 1]);
-    // Inside fmt, under the impl of Display.
     assert_eq!(path_to(&symbols, 20), [0, 4, 0]);
-    // On the type's own line, nothing deeper.
     assert_eq!(path_to(&symbols, 0), [0]);
     assert_eq!(path_to(&symbols, 15), [1]);
 }

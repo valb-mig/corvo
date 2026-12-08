@@ -14,7 +14,6 @@ use crate::button::{Ghost, Kind as _};
 type Toggle = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The strip along the bottom of the window, its items from the left.
 #[derive(IntoElement, Default)]
 pub struct StatusBar {
     items: Vec<AnyElement>,
@@ -48,7 +47,6 @@ impl RenderOnce for StatusBar {
     }
 }
 
-// An item of the status bar that opens its content above it.
 #[derive(IntoElement)]
 pub struct Popup {
     id: ElementId,
@@ -84,14 +82,11 @@ impl Popup {
         self
     }
 
-    // More to show in the item, after its label.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
         self
     }
 
-    // The corner of the content that meets the item: bottom left by default, bottom right for an
-    // item at the right end of the bar.
     pub fn anchor(mut self, anchor: Anchor) -> Self {
         self.anchor = anchor;
         self
@@ -131,7 +126,6 @@ impl RenderOnce for Popup {
     }
 }
 
-// An item of the status bar that does one thing, shown as its icon.
 #[derive(IntoElement)]
 pub struct Action {
     id: ElementId,
@@ -152,7 +146,6 @@ impl Action {
         }
     }
 
-    // Words beside the icon.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self

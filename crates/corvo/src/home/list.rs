@@ -11,7 +11,6 @@ use gpui_kit::{
 
 use super::{Home, count};
 
-// The column of workspaces.
 pub(super) const SIDE: f32 = 300.;
 
 impl Home {
@@ -159,7 +158,6 @@ impl Home {
     }
 }
 
-// A key, as drawn in a hint.
 pub(super) fn kbd(key: &str, cx: &Context<Home>) -> impl IntoElement + use<> {
     let theme = cx.theme();
     div()

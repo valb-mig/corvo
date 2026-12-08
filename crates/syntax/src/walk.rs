@@ -51,9 +51,6 @@ impl<'t> Found<'t> {
     }
 }
 
-// Parameters and local variables of a function body: the names bound by one node, and the part
-// of that node that holds them, so the walk goes on through the rest (values, loop bodies) but
-// not through the names again.
 pub struct Local<'t> {
     kind: Kind,
     names: Vec<Node<'t>>,
@@ -127,7 +124,6 @@ impl<'a> Walk<'a> {
         };
         for name in local.names {
             let symbol = self.symbol(name, local.kind, None);
-            // A name bound again (shadowed, reassigned) shows once, where it first comes.
             let seen = out.iter().any(|seen| {
                 seen.name() == symbol.name()
                     && matches!(seen.kind(), Kind::Variable | Kind::Parameter)
@@ -156,8 +152,6 @@ impl<'a> Walk<'a> {
     }
 }
 
-// The nodes of the given kinds under a pattern, leaving out what hangs from the skipped fields
-// (types, default values) and what sits under the stop kinds (paths, member access).
 pub fn bindings<'t>(node: Node<'t>, kinds: &[&str], skip: &[&str], stop: &[&str]) -> Vec<Node<'t>> {
     let mut out = Vec::new();
     collect(node, kinds, skip, stop, &mut out);

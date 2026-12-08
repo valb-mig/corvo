@@ -6,7 +6,6 @@ use corvo_domain::port::OptionStore;
 use corvo_domain::{Choice, Options, Pick};
 use serde::{Deserialize, Serialize};
 
-// What each agent offered last, by agent, in one file.
 #[derive(Default, Deserialize, Serialize)]
 struct File {
     agents: BTreeMap<String, Kept>,

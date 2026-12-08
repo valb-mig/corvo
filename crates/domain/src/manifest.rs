@@ -4,17 +4,10 @@ use serde_json::Value;
 
 use crate::port::Fs;
 
-// The manifests at the root of a project and the packages each depends on, by the names the
-// frameworks are known by: a crate's `_` read as `-`, a Python package lowercased, a Go module
-// with no `/v2` on the end. What the project keeps of its own, as a crate from a path or a
-// package from a folder, is no package.
-
 const SIZE: usize = 512 * 1024;
 
-// How a manifest's packages are read.
 type Read = fn(&str) -> Vec<Package>;
 
-// Each manifest, in the order they are shown, and how its packages are read.
 const FILES: &[(&str, Read)] = &[
     ("composer.json", composer),
     ("package.json", package),
@@ -48,12 +41,10 @@ impl Package {
         &self.name
     }
 
-    // The versions it takes, as the manifest writes them: `^11.0`, `>=5.0`.
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
     }
 
-    // Needed only to build, test or work on the project.
     pub fn is_dev(&self) -> bool {
         self.dev
     }
@@ -66,18 +57,15 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    // Its name at the root: `package.json`, `Cargo.toml`.
     pub fn file(&self) -> &'static str {
         self.file
     }
 
-    // In the order the manifest has them.
     pub fn packages(&self) -> &[Package] {
         &self.packages
     }
 }
 
-// The manifests at the root of a project, those that name no package left out.
 pub fn manifests(fs: &dyn Fs, root: &Path) -> Vec<Manifest> {
     FILES
         .iter()
@@ -96,12 +84,10 @@ fn read(fs: &dyn Fs, path: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-// The first text in quotes.
 fn quoted(text: &str) -> Option<String> {
     text.split(['"', '\'']).nth(1).map(str::to_owned)
 }
 
-// The packages of these objects of a JSON manifest, each object dev or not.
 fn json(text: &str, tables: &[(&str, bool)]) -> Vec<Package> {
     let Ok(Value::Object(manifest)) = serde_json::from_str(text) else {
         return Vec::new();
@@ -128,22 +114,17 @@ fn package(text: &str) -> Vec<Package> {
     found
 }
 
-// What composer asks of the platform, as `php` or `ext-json`, is no package: those all have a
-// vendor.
 fn composer(text: &str) -> Vec<Package> {
     let mut found = json(text, &[("require", false), ("require-dev", true)]);
     found.retain(|package| package.name.contains('/'));
     found
 }
 
-// The crates of a Cargo.toml's tables of dependencies, a workspace's own among them.
 fn cargo(text: &str) -> Vec<Package> {
     let crate_name = |name: &str| name.trim().trim_matches('"').replace('_', "-");
     let dev = |header: &str| header.contains("dev-dependencies") || header.contains("build-");
     let mut found: Vec<Package> = Vec::new();
-    // In a table of dependencies, whether a dev one.
     let mut table: Option<bool> = None;
-    // In `[dependencies.serde]`, a table of one crate, its version on a line of its own.
     let mut one = false;
     for line in text.lines().map(str::trim) {
         if let Some(header) = line.strip_prefix('[') {
@@ -185,8 +166,6 @@ fn cargo(text: &str) -> Vec<Package> {
     found
 }
 
-// `"1"`, or `{ version = "0.10", features = [...] }`; none for a crate from a path or the
-// workspace.
 fn cargo_version(value: &str) -> Option<String> {
     let value = value.trim();
     if value.starts_with(['"', '\'']) {
@@ -196,8 +175,6 @@ fn cargo_version(value: &str) -> Option<String> {
     quoted(rest.trim_start().strip_prefix('=')?)
 }
 
-// A requirement as PEP 508 writes it, `fastapi[standard]>=0.110; python_version > "3.8"`: the
-// name, lowercased, and the versions it takes.
 fn requirement(text: &str, dev: bool) -> Option<Package> {
     let text = text.split(';').next().unwrap_or_default().trim();
     let end = text
@@ -223,11 +200,9 @@ fn requirements(text: &str) -> Vec<Package> {
         .collect()
 }
 
-// The dependencies of `[project]`, its optional ones and its groups, and those of Poetry.
 fn pyproject(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     let mut table = "";
-    // In a list of requirements, whether a dev one.
     let mut list: Option<bool> = None;
     let take = |line: &str, dev: bool, found: &mut Vec<Package>| {
         for quoted in line.split(['"', '\'']).skip(1).step_by(2) {
@@ -276,7 +251,6 @@ fn pyproject(text: &str) -> Vec<Package> {
     found
 }
 
-// Where a list ends: its `]` outside quotes, not one of the extras of a requirement in it.
 fn close(line: &str) -> Option<usize> {
     let mut quote = None;
     for (at, c) in line.char_indices() {
@@ -290,7 +264,6 @@ fn close(line: &str) -> Option<usize> {
     None
 }
 
-// `[packages]` and `[dev-packages]`.
 fn pipfile(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     let mut table: Option<bool> = None;
@@ -313,7 +286,6 @@ fn pipfile(text: &str) -> Vec<Package> {
     found
 }
 
-// `gem "rails", "~> 7.1"`, those in a `group :development, :test do` block dev.
 fn gemfile(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     let mut group = false;
@@ -333,7 +305,6 @@ fn gemfile(text: &str) -> Vec<Package> {
     found
 }
 
-// The modules a go.mod requires, those it needs only for what it requires left out.
 fn gomod(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     let mut block = false;
@@ -369,7 +340,6 @@ fn gomod(text: &str) -> Vec<Package> {
     found
 }
 
-// The keys under `dependencies:` and `dev_dependencies:`, each with its version when it says one.
 fn pubspec(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     let mut table: Option<bool> = None;
@@ -399,7 +369,6 @@ fn pubspec(text: &str) -> Vec<Package> {
     found
 }
 
-// `{:phoenix, "~> 1.7"}`, dev when `only:` a dev or test build.
 fn mix(text: &str) -> Vec<Package> {
     let mut found = Vec::new();
     for part in text.split("{:").skip(1) {

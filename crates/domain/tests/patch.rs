@@ -44,11 +44,9 @@ fn cuts_out_one_hunk() {
 
 #[test]
 fn keeps_only_the_lines_picked() {
-    // Only the added `line 19b`, at line 20 of the new side.
     let cut = Patch::parse(TWO_HUNKS)
         .lines(|new_side, line| new_side && line == 20, false)
         .unwrap();
-    // The line taken out that was not picked stays as it was, the other one added is left out.
     assert!(
         cut.contains("@@ -17,4 +17,5 @@\n line 17\n line 18\n line 19\n+line 19b\n line 20\n"),
         "{cut}"
@@ -61,8 +59,6 @@ fn keeps_only_the_lines_picked_to_apply_backwards() {
     let cut = Patch::parse(TWO_HUNKS)
         .lines(|new_side, line| new_side && line == 20, true)
         .unwrap();
-    // Backwards, the other added line must be there to be found: it stays, as context; the
-    // line taken out was never there.
     assert!(
         cut.contains(
             "@@ -17,4 +17,5 @@\n line 17\n line 18\n line nineteen\n+line 19b\n line 20\n"

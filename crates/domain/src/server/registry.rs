@@ -20,7 +20,6 @@ impl Registry {
         self.specs.iter().find(|spec| spec.serves(lang))
     }
 
-    // The stack of a folder is the first spec, in order, whose root marker the folder holds.
     pub fn stack(&self, has: impl Fn(&str) -> bool) -> Option<&str> {
         self.specs.iter().find_map(|spec| {
             let stack = spec.stack_name()?;

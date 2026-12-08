@@ -15,10 +15,8 @@ use serde_json::{Value, json};
 use crate::conn::{Conn, Incoming, lock};
 use crate::map::{self, MODE, Patch};
 
-// What the agents tell the app, each about a chat.
 #[derive(Debug)]
 pub enum Event {
-    // The chat has a session with its agent now, with the picks the agent offers.
     Ready {
         chat: u64,
         session: String,
@@ -44,7 +42,6 @@ pub enum Event {
         id: String,
         patch: Patch,
     },
-    // The agent waits on the dev to go on with a step.
     Ask {
         chat: u64,
         id: String,
@@ -55,8 +52,6 @@ pub enum Event {
         chat: u64,
         end: End,
     },
-    // The agent is done with what it was at, told with what it cost: also at the end of a turn
-    // it took up on its own, which no reply to a prompt closes.
     Idle {
         chat: u64,
     },
@@ -64,7 +59,6 @@ pub enum Event {
         agent: String,
         hint: String,
     },
-    // The agent's process went away, with the chats it was in.
     Exited {
         agent: String,
         chats: Vec<u64>,
@@ -72,8 +66,6 @@ pub enum Event {
     Notice(String),
 }
 
-// The agents at work and their sessions, one per chat. An agent starts the first time a chat
-// needs it, and serves every chat with it after that.
 pub struct Hub {
     specs: Vec<AgentSpec>,
     shared: Arc<Shared>,
@@ -82,7 +74,6 @@ pub struct Hub {
 struct Shared {
     events: UnboundedSender<Event>,
     state: Mutex<State>,
-    // What the agents start without: set in corvo's environment for corvo alone.
     hide: Vec<String>,
 }
 
@@ -98,9 +89,7 @@ type Then = Box<dyn FnOnce(&Arc<Shared>, &Arc<Conn>, bool) + Send>;
 
 struct Running {
     conn: Arc<Conn>,
-    // Whether it can load a session back, once it said hello; until then, what waits on it.
     load: Option<bool>,
-    // Whether it reads the images in a message.
     images: bool,
     queue: Vec<Then>,
 }
@@ -108,9 +97,7 @@ struct Running {
 struct Session {
     agent: String,
     id: Option<String>,
-    // The agent replays a session it loads: that is not news.
     loading: bool,
-    // The conversation before this agent came in, told with its first message.
     context: Option<String>,
     queued: Vec<Message>,
 }
@@ -126,7 +113,6 @@ impl Hub {
         Self::hiding(specs, &[])
     }
 
-    // A hub whose agents start without these variables of corvo's environment.
     pub fn hiding(specs: Vec<AgentSpec>, vars: &[&str]) -> (Self, UnboundedReceiver<Event>) {
         let (events, rx) = unbounded();
         let shared = Arc::new(Shared {
@@ -145,15 +131,12 @@ impl Hub {
         self.specs.iter().find(|spec| spec.id() == id)
     }
 
-    // Whether the agent's program is there to start, and its own when another one starts it.
     pub fn available(&self, id: &str) -> bool {
         self.spec(id).is_some_and(|spec| {
             find(spec.program()).is_some() && spec.needed().is_none_or(|own| find(own).is_some())
         })
     }
 
-    // Starts the agent ahead of the first chat that needs it, so that chat only waits on its
-    // session.
     pub fn warm(&self, agent: &str, cwd: &Path) {
         if let Some(spec) = self.spec(agent).cloned()
             && self.available(agent)
@@ -166,8 +149,6 @@ impl Hub {
         lock(&self.shared.state).sessions.contains_key(&chat)
     }
 
-    // Gives the chat a session with its agent: the one it had, when the agent can load it back,
-    // or a new one told the conversation so far.
     pub fn open(
         &self,
         chat: u64,
@@ -209,12 +190,10 @@ impl Hub {
             });
     }
 
-    // Sends what the dev wrote; before the session is there, it waits for it.
     pub fn prompt(&self, chat: u64, text: &str) {
         self.send(chat, &Message::new(text, Vec::new()));
     }
 
-    // A message with its images: an agent that reads none is told where they are on disk.
     pub fn send(&self, chat: u64, message: &Message) {
         let mut state = lock(&self.shared.state);
         let Some(session) = state.sessions.get_mut(&chat) else {
@@ -243,7 +222,6 @@ impl Hub {
         }
     }
 
-    // Stops the reply coming in; a question left open is answered as cancelled.
     pub fn cancel(&self, chat: u64) {
         let mut state = lock(&self.shared.state);
         let asks: Vec<u64> = state
@@ -273,7 +251,6 @@ impl Hub {
         }
     }
 
-    // Picks a value of one of the agent's options for the chat's session.
     pub fn set(&self, chat: u64, option: &str, value: &str) {
         let state = lock(&self.shared.state);
         let Some((conn, id)) = state.sessions.get(&chat).and_then(|session| {
@@ -323,7 +300,6 @@ impl Hub {
         );
     }
 
-    // The dev's answer to a question; none cancels it.
     pub fn answer(&self, ask: u64, option: Option<&str>) {
         let mut state = lock(&self.shared.state);
         let Some(waiting) = state.asks.remove(&ask) else {
@@ -343,7 +319,6 @@ impl Hub {
         }
     }
 
-    // The chat no longer talks to its session: it was deleted, or another agent took it.
     pub fn close(&self, chat: u64) {
         let mut state = lock(&self.shared.state);
         state.sessions.remove(&chat);
@@ -356,7 +331,6 @@ impl Shared {
         let _ = self.events.unbounded_send(event);
     }
 
-    // Runs once the agent said hello, starting it first if it is not running.
     fn when_ready(
         self: &Arc<Self>,
         spec: &AgentSpec,
@@ -424,8 +398,6 @@ impl Shared {
                 "clientCapabilities": {
                     "fs": { "readTextFile": false, "writeTextFile": false },
                     "terminal": false,
-                    // A command's output and exit come apart from its step: the exit of one
-                    // left in the background tells when it ends.
                     "_meta": { "terminal_output": true },
                 },
                 "clientInfo": { "name": "corvo", "version": env!("CARGO_PKG_VERSION") },
@@ -477,7 +449,6 @@ impl Shared {
         }
     }
 
-    // A new session for the chat, or the one it had loaded back.
     fn start(
         self: &Arc<Self>,
         chat: u64,
@@ -517,7 +488,6 @@ impl Shared {
                             );
                             shared.started(chat, id, options, true);
                         }
-                        // The agent lost it: a new one, told the conversation.
                         Err(_) => shared.start(chat, &retry, false, cwd, None),
                     }
                 }),
@@ -595,8 +565,6 @@ impl Shared {
         });
     }
 
-    // The blocks of a message: its words, with the conversation before when the agent is new to
-    // it, then its images, read from disk now. An image that no longer reads is left out.
     fn prompt(&self, context: Option<String>, message: &Message, images: bool) -> Vec<Value> {
         if !images && !message.images.is_empty() {
             self.emit(Event::Notice(
@@ -679,7 +647,6 @@ impl Shared {
         }
     }
 
-    // The chat a session of the agent belongs to, unless it is replaying a load.
     fn chat_of(&self, agent: &str, session: &str) -> Option<u64> {
         let state = lock(&self.state);
         state.sessions.iter().find_map(|(chat, known)| {
@@ -761,7 +728,6 @@ impl Shared {
         });
     }
 
-    // The agent went away: its chats lose their sessions and start new ones when written to.
     fn gone(&self, agent: &str, why: Option<String>) {
         let mut state = lock(&self.state);
         state.agents.remove(agent);
@@ -784,7 +750,6 @@ impl Shared {
     }
 }
 
-// The conversation before the agent joined goes ahead of its first message.
 fn told(context: Option<String>, text: &str) -> String {
     match context {
         Some(context) if !context.trim().is_empty() => format!(

@@ -30,7 +30,6 @@ fn folders_that_fit_all_stay() {
 
 #[test]
 fn folders_past_the_room_give_way_from_the_front() {
-    // Each folder takes its letters and three more, for the chevron between.
     assert_eq!(dropped(&["crates", "corvo", "src", "pane"], 16), 2);
 }
 

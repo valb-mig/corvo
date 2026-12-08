@@ -41,11 +41,8 @@ mod project;
 mod render;
 mod windows;
 
-// How often git is read again while the window is in front, for what the agent or a terminal
-// changed.
 const POLL: Duration = Duration::from_secs(3);
 
-// What the panel of the code shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
     Files,
@@ -58,55 +55,34 @@ pub struct Shell {
     id: Uuid,
     bench: Entity<Workbench>,
     hub: Entity<Hub>,
-    // The open files, over the home while shown, with the file tree beside them, the active
-    // file's outline nested under its row.
     code: Entity<Code>,
     files: Entity<Files>,
-    // The search through the project's files, which takes turns with the file tree in the
-    // code's panel.
     finds: Entity<Finds>,
     side: Side,
     home: Entity<Overview>,
     hidden: Entity<Hidden>,
     hiding: bool,
-    // The languages of each project looked over, and the panel listing those of the project in
-    // front.
     tongues: HashMap<PathBuf, Vec<Share>>,
-    // What each project is made of past its languages, read with them.
     anatomies: HashMap<PathBuf, Anatomy>,
     stack: Entity<Stack>,
     stacking: bool,
-    // The language servers the code asked for and did not find, listed under the alert at the
-    // right end of the status bar, each with a way to install it.
     missing: Entity<Missing>,
     lacking: bool,
-    // The chats of the workspace: the agent bar always over the content, and the chat window,
-    // which takes turns with the code over the home.
     agents: Entity<Agents>,
     dock: Entity<Dock>,
     chats: Entity<ChatWindow>,
-    // The repositories of the linked projects, and the git window, which also takes turns with
-    // the code over the home.
     repos: Entity<Repos>,
     git: Entity<GitWindow>,
-    // The terminals of the workspace, in a window that takes turns with the others over the home,
-    // and the scripts of every project linked, which the status bar runs in them.
     terminals: Entity<Terminals>,
     scripts: Entity<Scripts>,
     scripting: bool,
-    // Which window is over the home, the code apart, and which palette is open, if one is.
     scene: Scene,
-    // The palette of the window in front, what had the keys before it opened, and the files of
-    // each project for the code's palette, walked the first time it is asked.
     palette: Entity<CommandState>,
     before: Option<FocusHandle>,
     index: HashMap<PathBuf, Rc<Vec<Listed>>>,
     search: Search,
-    // The files of every project linked, for the home's palette, with the projects walked.
     home_files: Option<(Vec<PathBuf>, Rc<Vec<Listed>>)>,
     home_search: Search,
-    // The panel on the right of the code, with the file tree: opened and closed with
-    // ctrl-b or the button of the window's bar.
     panel: bool,
     _subs: Vec<Subscription>,
 }
@@ -119,7 +95,6 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // The home comes back as it was left.
         if let Some(space) = spaces.read(cx).get(id) {
             bench.restore(space.projects(), space.home());
         }
@@ -150,8 +125,6 @@ impl Shell {
             .get(id)
             .map(|space| space.name().to_owned())
             .unwrap_or_default();
-        // The agent is started while the dev looks around, so the first chat only waits on its
-        // session.
         let start = project(cx);
         agents.read(cx).warm(&start);
         let chats = cx.new(|cx| ChatWindow::new(agents.clone(), project.clone(), name.into(), cx));
@@ -165,7 +138,6 @@ impl Shell {
         }
         cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = agent_events.next().await {
-                // A step done or a reply that ended may have changed files.
                 let touched = match &event {
                     corvo_agent::Event::Ended { .. } => true,
                     corvo_agent::Event::Step { patch, .. } => patch.status == Some(Status::Done),
@@ -197,29 +169,20 @@ impl Shell {
             cx.subscribe_in(&chats, window, Self::on_chats),
             cx.subscribe_in(&scripts, window, Self::on_scripts),
             cx.subscribe_in(&missing, window, Self::on_missing),
-            // What had the keys went away, as a field of the git window when its screen changes or
-            // a dialog closes: they go back to the window in front, where its own keys reach it.
             cx.on_focus_lost(window, |this, window, cx| this.rest(window, cx)),
-            // The terminal window's bar counts its terminals, and so does the status bar.
             cx.observe(&terminals, |_, _, cx| cx.notify()),
-            // The chat window's bar counts its chats.
             cx.observe(&chats, |_, _, cx| cx.notify()),
             cx.subscribe(&repos, Self::on_moved),
-            // The status bar shows the branch, and the home colors what changed.
             cx.observe(&repos, |this, _, cx| {
                 this.home.update(cx, |_, cx| cx.notify());
                 cx.notify();
             }),
-            // Back in front, git may have moved on.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.repos.update(cx, |repos, cx| repos.refresh(cx));
                 }
             }),
-            // The status bar counts what the home hides.
             cx.observe(&home, |_, _, cx| cx.notify()),
-            // The code comes over the home, or goes; it takes the place of the chat, git and
-            // terminal windows.
             cx.observe(&code, |this, code, cx| {
                 if code.read(cx).is_shown() && this.scene.clear() == Some(Over::Chat) {
                     this.dock
@@ -237,9 +200,7 @@ impl Shell {
                         return;
                     }
                     shell.repos.update(cx, |repos, cx| repos.refresh(cx));
-                    // A server installed meanwhile, as from its terminal, leaves the alert.
                     shell.recheck(cx);
-                    // The patch shown may have changed with the file, its change still the same.
                     if shell.scene.is(Over::Git) {
                         shell.git.update(cx, |git, cx| git.reread(cx));
                     }
@@ -261,8 +222,6 @@ impl Shell {
         })
         .detach();
 
-        // The keys start on the home, so Space held moves its graph; the window's own keys still
-        // reach the window around it.
         let focus = cx.focus_handle();
         home.update(cx, |home, cx| home.focus(window, cx));
 
@@ -312,7 +271,6 @@ impl Shell {
         &self.bench
     }
 
-    // What runs in front of a shell, by terminal: the name of the terminal and of the program.
     pub fn running(&self, cx: &App) -> Vec<(String, String)> {
         self.terminals.read(cx).running()
     }
@@ -326,13 +284,11 @@ impl Shell {
     }
 }
 
-// What each agent offered last, kept between runs.
 fn option_store() -> JsonOptions {
     JsonOptions::config()
         .unwrap_or_else(|_| JsonOptions::new(std::env::temp_dir().join("corvo-agents.json")))
 }
 
-// The chats kept for the workspace; ones that do not read leave it with none, and say why.
 fn load_chats(workspace: Uuid) -> (Chats, Option<String>) {
     let store = || {
         JsonChats::config()
@@ -347,7 +303,6 @@ fn load_chats(workspace: Uuid) -> (Chats, Option<String>) {
     }
 }
 
-// The folder a new chat works in: the project in front, or the first one of the workspace.
 fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Project {
     Rc::new(move |cx: &App| {
         bench
@@ -365,7 +320,6 @@ fn focused(bench: Entity<Workbench>, spaces: Entity<Workspaces>, id: Uuid) -> Pr
     })
 }
 
-// A project by its folder's name.
 pub(crate) fn name_of(project: &Path) -> String {
     project
         .file_name()
@@ -373,17 +327,13 @@ pub(crate) fn name_of(project: &Path) -> String {
         .unwrap_or_else(|| project.display().to_string())
 }
 
-// What the shell asks of the window around it.
 pub enum Event {
-    // Leave this workspace for another one.
     Switch(Uuid),
-    // Leave it for the list of workspaces.
     Workspaces,
 }
 
 impl EventEmitter<Event> for Shell {}
 
-// The icon of a window, in the title bar and in corvo's palette.
 pub(crate) fn glyph(front: Front) -> Glyph {
     match front {
         Front::Home => Glyph::House,

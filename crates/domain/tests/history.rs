@@ -37,7 +37,6 @@ fn a_straight_history_stays_in_one_lane() {
 
 #[test]
 fn a_branch_runs_beside_and_joins_the_lane_awaiting_its_parent() {
-    // f and e on a branch from b; d and c on main after b.
     let rows = graph(&[
         commit("f", &["e"]),
         commit("d", &["c"]),
@@ -47,10 +46,8 @@ fn a_branch_runs_beside_and_joins_the_lane_awaiting_its_parent() {
         commit("a", &[]),
     ]);
     assert_eq!(rows[0], row(0, &[], &[], &[0]));
-    // d starts a lane of its own beside f's.
     assert_eq!(rows[1], row(1, &[0], &[], &[1]));
     assert_eq!(rows[2], row(0, &[1], &[0], &[0]));
-    // c's parent is already awaited in the first lane: its line bends over to it.
     assert_eq!(rows[3], row(1, &[0], &[1], &[0]));
     assert_eq!(rows[4], row(0, &[], &[0], &[0]));
     assert_eq!(rows[5], row(0, &[], &[0], &[]));
@@ -58,7 +55,6 @@ fn a_branch_runs_beside_and_joins_the_lane_awaiting_its_parent() {
 
 #[test]
 fn a_merge_opens_a_lane_for_its_second_parent() {
-    // m merges x (a branch off a) into b.
     let rows = graph(&[
         commit("m", &["b", "x"]),
         commit("x", &["a"]),
@@ -80,7 +76,6 @@ fn a_parent_off_the_page_leaves_its_lane_running() {
 
 #[test]
 fn a_freed_lane_is_taken_again() {
-    // y's branch ends at a root; z starts after it and takes its column back.
     let rows = graph(&[
         commit("x", &["w"]),
         commit("y", &[]),

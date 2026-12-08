@@ -5,9 +5,6 @@ use gpui_kit::{
     App, Hsla, IntoElement, ParentElement as _, Pixels, RenderOnce, Styled as _, Window, div, px,
 };
 
-// The glyph of a symbol of the outline, tinted by what it is: callables, data, constants and the
-// containers around them.
-
 #[derive(IntoElement)]
 pub struct SymbolIcon {
     kind: SymbolKind,

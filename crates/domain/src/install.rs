@@ -1,5 +1,3 @@
-// How a program missing is installed, as its hint tells: a command to run in a terminal, or the
-// page to get it from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
     Run(String),
@@ -24,12 +22,7 @@ impl Install {
     }
 }
 
-// The commands as one line that runs them all: each once, and those of the same installer as a
-// single command, so it asks once: `sudo pacman -S a` and `sudo pacman -S b` go as
-// `sudo pacman -S a b`. Each runs even when one before it fails. None with nothing to run.
 pub fn batch<'a>(commands: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    // Each installer with its packages, in the order first met; a command that cannot be told
-    // apart that way stands alone, with no packages.
     let mut runs: Vec<(String, Vec<String>)> = Vec::new();
     for command in commands {
         let command = command.trim();
@@ -67,8 +60,6 @@ pub fn batch<'a>(commands: impl IntoIterator<Item = &'a str>) -> Option<String> 
     (!line.is_empty()).then_some(line)
 }
 
-// The installer and the package of a plain command: all but its last word, and its last word.
-// One that does more than install a package, through the shell or a flag at its end, has none.
 fn split(command: &str) -> Option<(&str, &str)> {
     if command.contains(['|', '&', ';', '<', '>', '$', '`', '(', ')', '"', '\'']) {
         return None;

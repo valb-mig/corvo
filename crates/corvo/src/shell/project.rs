@@ -17,8 +17,6 @@ use crate::home::tilde;
 use super::{Shell, name_of};
 
 impl Shell {
-    // Puts a project in front with the projects linked charted again on the home, as after one
-    // is linked or unlinked.
     pub(super) fn show(
         &mut self,
         project: Option<PathBuf>,
@@ -30,8 +28,6 @@ impl Shell {
         self.read_scripts(cx);
     }
 
-    // The project in front: the file tree, the status bar, the title bar and the repository of
-    // the git window follow it.
     pub(super) fn front(
         &mut self,
         project: Option<PathBuf>,
@@ -54,14 +50,12 @@ impl Shell {
         cx.notify();
     }
 
-    // A project picked, on the home or from the title bar, comes in front, unless it is there.
     pub(super) fn pick(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if self.bench.read(cx).project() != Some(project.as_path()) {
             self.front(Some(project), window, cx);
         }
     }
 
-    // A project picked from the title bar: in front, and in sight on the home.
     pub(crate) fn pick_from_bar(
         &mut self,
         project: PathBuf,
@@ -72,9 +66,6 @@ impl Shell {
             .update(cx, |home, cx| home.look_at(&project, window, cx));
         self.pick(project, window, cx);
     }
-
-    // The project in front, beside the workspace's name in the title bar; a click lists the
-    // projects linked, a pick brings one in front, and more folders are linked from there.
 
     pub fn picker(&self, view: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
         let front = self.bench.read(cx).project()?.to_path_buf();
@@ -122,8 +113,6 @@ impl Shell {
         )
     }
 
-    // Reads the scripts of every project linked off the main thread, showing those read before
-    // meanwhile; projects with none are left out.
     pub(super) fn read_scripts(&mut self, cx: &mut Context<Self>) {
         let linked = self.linked(cx);
         let task = cx.background_executor().spawn({
@@ -142,7 +131,6 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let found = task.await;
             this.update(cx, |this, cx| {
-                // The projects linked may have changed while they were read.
                 if this.linked(cx) == linked {
                     this.scripts
                         .update(cx, |scripts, cx| scripts.set(found, cx));
@@ -153,8 +141,6 @@ impl Shell {
         .detach();
     }
 
-    // Counts the languages of the project in front off the main thread, and reads what it is made
-    // of, showing what was read before meanwhile.
     pub(super) fn weigh(&mut self, cx: &mut Context<Self>) {
         self.restack(cx);
         let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
@@ -207,8 +193,6 @@ impl Shell {
         self.hub.update(cx, |hub, _| hub.scope(linked, active));
     }
 
-    // Looks again for the servers missing, off the main thread: those there now leave the list,
-    // and the files open in their languages are handed to them.
     pub(super) fn recheck(&mut self, cx: &mut Context<Self>) {
         let programs = self.missing.read(cx).programs();
         if programs.is_empty() {
@@ -240,7 +224,6 @@ impl Shell {
         .detach();
     }
 
-    // Keeps how the home is now, to come back to it the same.
     pub(super) fn arrange(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = self.bench.read(cx).atlas().arrangement();
         let id = self.id;
@@ -249,7 +232,6 @@ impl Shell {
         }
     }
 
-    // Asks for folders, any number of them, and links them to the workspace.
     pub(crate) fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -269,7 +251,6 @@ impl Shell {
         .detach();
     }
 
-    // Links the folders to the workspace, the first one linked coming in front.
     pub(super) fn link(
         &mut self,
         paths: Vec<PathBuf>,

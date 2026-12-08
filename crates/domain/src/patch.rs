@@ -1,18 +1,12 @@
-// A patch of one file cut in its hunks, to stage, unstage or discard a part of it.
-
-// A hunk of a patch: where it starts on each side, and its lines with their sign.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatchHunk {
     pub old_start: usize,
     pub new_start: usize,
-    // What git says after the second `@@`, the scope it is in.
     pub scope: String,
     pub lines: Vec<String>,
 }
 
 impl PatchHunk {
-    // The first line it changes, and on which side: one it adds by its number in the new file,
-    // else one it takes out by its number in the old.
     pub fn first_change(&self) -> Option<(bool, usize)> {
         let (mut old, mut new) = (self.old_start, self.new_start);
         for line in &self.lines {
@@ -29,7 +23,6 @@ impl PatchHunk {
         None
     }
 
-    // Whether it holds the line on that side, by its number.
     pub fn holds(&self, new_side: bool, line: usize) -> bool {
         let (mut old, mut new) = (self.old_start, self.new_start);
         for text in &self.lines {
@@ -57,8 +50,6 @@ impl PatchHunk {
     }
 }
 
-// A patch of one file: the lines before its first hunk (`diff --git`, `---`, `+++`), and its
-// hunks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Patch {
     pub head: Vec<String>,
@@ -95,17 +86,11 @@ impl Patch {
         Self { head, hunks }
     }
 
-    // The patch with only its hunk at `ix`.
     pub fn hunk(&self, ix: usize) -> Option<String> {
         let hunk = self.hunks.get(ix)?;
         Some(self.write(&[cut(hunk, |_, _| true, false)?]))
     }
 
-    // The patch with only the lines picked, the others left as they are: a line taken out that
-    // is not picked stays, a line added that is not picked is not added. `reverse` builds it to
-    // be applied backwards, for taking picked lines out of the index or the work tree, where a
-    // line added that is not picked stays and one taken out that is not picked is not there.
-    // `picked` gets whether the line is on the new side, and its number there.
     pub fn lines(&self, picked: impl Fn(bool, usize) -> bool, reverse: bool) -> Option<String> {
         let hunks: Vec<String> = self
             .hunks
@@ -128,7 +113,6 @@ impl Patch {
     }
 }
 
-// A hunk with only the changes picked, its counts made again; none when no change is left.
 fn cut(hunk: &PatchHunk, picked: impl Fn(bool, usize) -> bool, reverse: bool) -> Option<String> {
     let (mut old, mut new) = (hunk.old_start, hunk.new_start);
     let mut body = Vec::new();
@@ -141,7 +125,6 @@ fn cut(hunk: &PatchHunk, picked: impl Fn(bool, usize) -> bool, reverse: bool) ->
                     new_len += 1;
                     changes += 1;
                 } else if reverse {
-                    // Applied backwards, it must be found there: it stays, as context.
                     body.push(format!(" {}", &line[1..]));
                     old_len += 1;
                     new_len += 1;
@@ -160,7 +143,6 @@ fn cut(hunk: &PatchHunk, picked: impl Fn(bool, usize) -> bool, reverse: bool) ->
                 }
                 old += 1;
             }
-            // `\ No newline at end of file` belongs to the line before it.
             Some(b'\\') => body.push(line.clone()),
             _ => {
                 body.push(line.clone());

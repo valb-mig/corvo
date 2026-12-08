@@ -10,8 +10,6 @@ use crate::button::Button;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The bar on top of the window: what it holds on the left, its title in the middle, and the
-// window's buttons on the right.
 #[derive(IntoElement)]
 pub struct TitleBar {
     children: Vec<AnyElement>,
@@ -28,7 +26,6 @@ impl TitleBar {
         }
     }
 
-    // What sits in the middle of the bar: words, or a button opening a menu.
     pub fn title(mut self, title: impl IntoElement) -> Self {
         self.title = Some(title.into_any_element());
         self
@@ -60,7 +57,6 @@ impl RenderOnce for TitleBar {
         let up = pressed.clone();
         let close = self.on_close;
 
-        // The sides take the same room, so the title sits in the window's middle.
         let mut buttons = h_flex().flex_1().h_full().justify_end().gap_1().px_2();
         if controls.minimize {
             buttons = buttons.child(

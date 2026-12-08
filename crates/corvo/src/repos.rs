@@ -5,19 +5,12 @@ use corvo_domain::port::Git;
 use corvo_domain::{Change, Moved, Repo};
 use gpui_kit::{Context, EventEmitter};
 
-// Files that moved on disk since the read before: came, changed, went or settled. A repository
-// read for the first time is only where things stand.
 pub struct Event(pub Vec<Moved>);
 
-// The repositories of the projects linked, as git last read them, one for each project or for
-// projects that share one. A read runs off the main thread, and one asked for meanwhile runs
-// right after it. A folder git cannot read, or git missing, just has no repository.
 pub struct Repos {
     git: Arc<dyn Git>,
     projects: Vec<PathBuf>,
     repos: Vec<Repo>,
-    // Counts the times the repositories were read different, so what is drawn from them is drawn
-    // again only once they changed.
     version: u64,
     reading: bool,
     again: bool,
@@ -41,7 +34,6 @@ impl Repos {
         self.git.clone()
     }
 
-    // The projects to follow, read at once when they are others.
     pub fn track(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         if projects != self.projects {
             self.projects = projects;
@@ -105,7 +97,6 @@ impl Repos {
         self.version
     }
 
-    // The repository a path is in: the innermost, when one holds another.
     pub fn repo_of(&self, path: &Path) -> Option<&Repo> {
         self.repos
             .iter()
@@ -113,7 +104,6 @@ impl Repos {
             .max_by_key(|repo| repo.root().components().count())
     }
 
-    // How a file stands, or the weightiest change under a folder.
     pub fn change_of(&self, path: &Path) -> Option<Change> {
         self.repo_of(path)?.change_of(path)
     }

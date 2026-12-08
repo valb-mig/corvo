@@ -23,19 +23,13 @@ use super::parts::{self, PatchView, badge, group, lines, note, row};
 use super::{Ctx, Event, Tab};
 use crate::palette::{Offer, finds};
 
-// How wide the list of changed files on the right is.
 const PANEL: f32 = 316.;
 
-// The changes of the repository shown: the patch of the file picked, staged or not, in the
-// middle, and on the right the files staged and those not, with the box the commit is
-// written in under them. A hunk stages, or unstages, by the button beside its first line, and
-// lines picked in the gutter by the buttons on top.
 pub struct Changes {
     ctx: Ctx,
     root: Option<PathBuf>,
     picked: Option<(PathBuf, Side)>,
     patch: Entity<PatchView>,
-    // Lines picked in the patch, to stage, unstage or discard them alone.
     lines: Option<DiffLineRange>,
     message: Entity<TextareaState>,
     amend: bool,
@@ -100,7 +94,6 @@ impl Changes {
         self.changes(cx).iter().find(|c| c.path == path).cloned()
     }
 
-    // Shows the repository's changes, keeping the file picked while it still differs.
     pub fn show(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         if root != self.root {
             self.picked = None;
@@ -114,7 +107,6 @@ impl Changes {
         });
         if !still {
             let changes = self.changes(cx);
-            // The file picked moved to the other side, or the first one there is.
             let moved = self
                 .picked
                 .as_ref()
@@ -164,7 +156,6 @@ impl Changes {
         });
     }
 
-    // The commit went in: its message is cleared.
     pub fn committed(&mut self, cx: &mut Context<Self>) {
         self.amend = false;
         cx.notify();
@@ -210,7 +201,6 @@ impl Changes {
         }
     }
 
-    // Stages or unstages one hunk of the patch shown.
     fn hunk(&self, ix: usize, window: &mut Window, cx: &mut App) {
         let Some((_, side)) = &self.picked else {
             return;
@@ -233,7 +223,6 @@ impl Changes {
         );
     }
 
-    // Stages, unstages or discards the lines picked; `discard` puts them back in the work tree.
     fn picked_lines(&mut self, discard: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(range), Some((_, side))) = (self.lines.clone(), self.picked.clone()) else {
             return;
@@ -241,7 +230,6 @@ impl Changes {
         let Some(patch) = self.patch.read(cx).text().map(Patch::parse) else {
             return;
         };
-        // A pick across both sides stays inside the hunk it starts in.
         let start_new = range.side() == DiffSide::Modified;
         let home = patch
             .hunks
@@ -282,7 +270,6 @@ impl Changes {
         self.act(Op::Commit { message, amend }, window, cx);
     }
 
-    // Amending starts from the last commit's message, when nothing was written yet.
     fn toggle_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.amend = !self.amend;
         cx.notify();
@@ -688,8 +675,6 @@ impl Changes {
             .child(div().flex_1());
         if self.lines.is_some() && !conflicted {
             let (a, b) = (view.clone(), view.clone());
-            // A press anywhere else clears the window's text selection, the lines picked in the
-            // patch with it, before the click comes: the buttons that act on them keep it.
             let actions = h_flex()
                 .gap_2()
                 .keep_text_selection("git-line-actions")
@@ -776,7 +761,6 @@ impl Changes {
             );
         }
 
-        // A button beside the first line each hunk changes stages it, or unstages it.
         let file_path = state
             .read(cx)
             .files()
@@ -856,7 +840,6 @@ impl Render for Changes {
     }
 }
 
-// The side a file's patch opens on: what is not staged yet, else what is.
 fn side_of(changed: &Changed) -> Side {
     if changed.stage.unstaged() || !changed.stage.staged() {
         Side::Unstaged
@@ -865,7 +848,6 @@ fn side_of(changed: &Changed) -> Side {
     }
 }
 
-// The lines a patch adds and takes out.
 fn count(patch: &Patch) -> (usize, usize) {
     patch
         .hunks
@@ -878,9 +860,6 @@ fn count(patch: &Patch) -> (usize, usize) {
         })
 }
 
-// Whether a line of the patch is among those picked: lines on one side between the first and
-// the last picked, or, for a pick from a line taken out to a line added, the ones taken out from
-// the first and the ones added up to the last.
 fn within(range: &DiffLineRange, new_side: bool, line: usize) -> bool {
     let (start, end) = (range.start(), range.end());
     let side = |s: DiffSide| s == DiffSide::Modified;

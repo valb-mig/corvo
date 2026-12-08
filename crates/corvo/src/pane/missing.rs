@@ -9,20 +9,15 @@ use gpui_kit::{
 
 #[derive(Clone)]
 pub enum Event {
-    // A command line to run in a terminal, under the name given.
     Run(String, String),
-    // The page to get a program from.
     Open(String),
 }
 
-// A program the code needs and did not find, and how to install it.
 struct Need {
     program: String,
     install: Install,
 }
 
-// The programs the code needs and did not find, as the status bar opens them: each with a way to
-// install it, and over them a button that installs at once all a command installs.
 #[derive(Default)]
 pub struct Missing {
     needs: Vec<Need>,
@@ -31,7 +26,6 @@ pub struct Missing {
 impl EventEmitter<Event> for Missing {}
 
 impl Missing {
-    // Lists a program missing, once.
     pub fn add(&mut self, program: String, hint: &str, cx: &mut Context<Self>) {
         if self.needs.iter().any(|need| need.program == program) {
             return;
@@ -43,7 +37,6 @@ impl Missing {
         cx.notify();
     }
 
-    // Takes off the list the programs that are there now.
     pub fn found(&mut self, programs: &[String], cx: &mut Context<Self>) {
         self.needs.retain(|need| !programs.contains(&need.program));
         cx.notify();
@@ -110,7 +103,6 @@ impl Render for Missing {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        // What a click on each would run, as one line; the pages are left to open one by one.
         let all = batch(self.needs.iter().filter_map(|need| need.install.command()));
         let head = h_flex()
             .px_2()

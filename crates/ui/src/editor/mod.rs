@@ -24,7 +24,6 @@ pub fn state(
     window: &mut Window,
     cx: &mut Context<State>,
 ) -> State {
-    // The search of the code is a bar of corvo's own over the editor, not the one it brings.
     let mut state = EditorState::new(window, cx)
         .language(highlighted_as(lang, text.len()))
         .line_number(true)
@@ -38,7 +37,6 @@ pub fn state(
     state
 }
 
-// A piece of a file on its own: no line numbers or folding, since its lines start mid-file.
 pub fn snippet(lang: Lang, text: String, window: &mut Window, cx: &mut Context<State>) -> State {
     let mut state = EditorState::new(window, cx)
         .language(name(lang))
@@ -62,23 +60,13 @@ pub fn diagnose(state: &mut State, items: Vec<Diagnostic>, cx: &mut Context<Stat
     cx.notify();
 }
 
-// Rust reads the tokens of every macro again as Rust (the injections of gpui-component's grammar),
-// and its highlighter runs that query over the whole file, on the main thread, on each key typed:
-// about 40% of a key in a file of 2300 lines. From this size on a file of Rust is highlighted
-// without them, under a name of its own: inside a macro's brackets its strings and numbers keep
-// their colours, its calls and types don't. The grammar, and what tells code from strings and
-// comments as it is typed, are Rust's still.
 const LIGHT_FROM: usize = 32 * 1024;
 const RUST_LIGHT: &str = "rust-light";
 
-// gpui-component brings no grammar for justfiles; corvo brings tree-sitter-just, with queries of
-// its own.
 const JUST: &str = "just";
 const JUST_HIGHLIGHTS: &str = include_str!("just/highlights.scm");
 const JUST_INJECTIONS: &str = include_str!("just/injections.scm");
 
-// Registers what files past `LIGHT_FROM` are highlighted as, and justfiles; once, before any
-// editor opens.
 pub fn init() {
     let registry = LanguageRegistry::singleton();
     if let Some(mut rust) = registry.language("rust") {
@@ -100,7 +88,6 @@ pub fn init() {
     );
 }
 
-// The language a file of `len` bytes is highlighted as.
 fn highlighted_as(lang: Lang, len: usize) -> &'static str {
     match lang {
         Lang::Rust if len >= LIGHT_FROM => RUST_LIGHT,
@@ -152,7 +139,6 @@ dev: build
     cargo run
 "#;
 
-    // What each capture of `query` takes in `text`, as (capture, text) pairs.
     fn captures(query: &str, text: &str) -> Vec<(String, String)> {
         let grammar: Language = tree_sitter_just::LANGUAGE.into();
         let mut parser = Parser::new();
@@ -184,8 +170,6 @@ dev: build
         assert_eq!(highlighted_as(Lang::Markdown, 10 * LIGHT_FROM), "markdown");
     }
 
-    // gpui-component reads the injections and the highlights as one query, and one pattern the
-    // grammar has no node for leaves a justfile with no colours at all.
     #[test]
     fn the_queries_of_just_fit_its_grammar() {
         let grammar: Language = tree_sitter_just::LANGUAGE.into();
@@ -210,8 +194,6 @@ dev: build
         assert!(has("variable", "target"));
     }
 
-    // The whole way an editor takes: the language registered by name, its queries read by
-    // gpui-component as it reads them, and bash read in the recipes.
     #[test]
     fn the_editor_colours_a_justfile() {
         super::init();
@@ -230,7 +212,6 @@ dev: build
         };
         assert_eq!(style_of("dev"), theme.style("function"));
         assert_eq!(style_of("# Builds it all."), theme.style("comment"));
-        // `cargo` is no part of just's own grammar: only bash tells it is a command.
         assert_eq!(style_of("cargo"), theme.style("function"));
     }
 

@@ -24,8 +24,6 @@ pub use store::JsonStore;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalFs;
 
-// The files under a folder, at most so many, leaving out what git ignores; sorted, for a palette
-// to search.
 pub fn files(root: &Path, most: usize) -> Vec<std::path::PathBuf> {
     let walk = walk(root).build();
     let mut files: Vec<_> = walk
@@ -38,7 +36,6 @@ pub fn files(root: &Path, most: usize) -> Vec<std::path::PathBuf> {
     files
 }
 
-// A walk of the files under a folder that leaves out .git and what git ignores, hidden ones kept.
 fn walk(root: &Path) -> WalkBuilder {
     let mut walk = WalkBuilder::new(root);
     walk.hidden(false)
@@ -47,9 +44,6 @@ fn walk(root: &Path) -> WalkBuilder {
 }
 
 impl Fs for LocalFs {
-    // The folder's entries but .git and what git ignores. The rules of git are kept between
-    // listings (see ignored), so a folder costs its own entries, not a reading of every rule file
-    // above it.
     fn list(&self, dir: &Path) -> io::Result<Vec<Node>> {
         let rules = ignored::rules(dir);
         let mut nodes = Vec::new();
@@ -63,7 +57,6 @@ impl Fs for LocalFs {
             if rules.ignores(&path, kind.is_dir()) {
                 continue;
             }
-            // A link to a folder shows as a folder.
             let dir = kind.is_dir() || (kind.is_symlink() && path.is_dir());
             nodes.push(if dir {
                 Node::dir(path)
@@ -99,7 +92,6 @@ impl Fs for LocalFs {
         std::fs::create_dir(path).map_err(|err| taken(err, path))
     }
 
-    // A rename on its own writes over a file already there: that is looked for first.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         if to.symlink_metadata().is_ok() {
             return Err(taken(io::ErrorKind::AlreadyExists.into(), to));
@@ -112,7 +104,6 @@ impl Fs for LocalFs {
     }
 }
 
-// Says which name is taken, rather than the system's "File exists".
 fn taken(err: io::Error, path: &Path) -> io::Error {
     if err.kind() != io::ErrorKind::AlreadyExists {
         return err;

@@ -49,7 +49,6 @@ pub fn php_local<'t>(node: Node<'t>, text: &str) -> Option<Local<'t>> {
             Local::new(Kind::Variable, left, names(left))
         }
         "foreach_statement" => {
-            // foreach ($items as $key => $value): the pattern follows the list.
             let pattern = node
                 .named_child(1)
                 .filter(|pattern| pattern.kind() != "compound_statement")?;

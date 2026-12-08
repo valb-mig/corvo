@@ -5,14 +5,6 @@ use crate::arrangement::{Arrangement, Group, Mark};
 use crate::server::Registry;
 use crate::{Node, Symbol, symbol};
 
-// The home of a workspace: its projects, or one project isolated as the root, with any number
-// of its folders and files open at once. An open folder shows what it holds, an open file its
-// outline, and an open symbol the symbols inside it. A crowded folder piles its files until it
-// is spread out. A symbol is known by its file and the indexes that lead to it through the
-// outline. Any card can be hidden, and stays hidden until
-// shown again, whatever is isolated or open. Cards moved by hand keep how far they were moved, and
-// cards can be put together in groups; both are known by the key the home gives each card.
-
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Place {
     Node(PathBuf),
@@ -26,18 +18,15 @@ pub struct Atlas {
     open: BTreeMap<PathBuf, Node>,
     dives: BTreeSet<(PathBuf, Vec<usize>)>,
     spread: BTreeSet<PathBuf>,
-    // What is hidden, with its name to tell it by and how it is kept between runs.
     hidden: BTreeMap<Place, (String, Option<Mark>)>,
     nudges: BTreeMap<String, (f32, f32)>,
     groups: Vec<Group>,
     lists: HashMap<PathBuf, Vec<Node>>,
     outlines: HashMap<PathBuf, Vec<Symbol>>,
-    // Counts the changes, so what is drawn from the atlas is drawn again only once it changed.
     version: u64,
 }
 
 impl Atlas {
-    // How many times it changed: equal across two reads, it is the same as before.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -60,15 +49,12 @@ impl Atlas {
         {
             self.isolate(None);
         }
-        // What was open in a project no longer charted closes.
         let charted = |path: &Path| projects.iter().any(|project| path.starts_with(project));
         self.open.retain(|path, _| charted(path));
         self.dives.retain(|(file, _)| charted(file));
         self.spread.retain(|dir| charted(dir));
     }
 
-    // Stands one project alone as the root, or goes back to all of them. Either way, nothing
-    // is open anymore.
     pub fn isolate(&mut self, root: Option<&Path>) {
         self.version += 1;
         self.root = root.map(Path::to_path_buf);
@@ -82,8 +68,6 @@ impl Atlas {
         self.open.insert(node.path().to_path_buf(), node);
     }
 
-    // Closes a folder or file with everything open inside it; folders spread out in there pile
-    // up again.
     pub fn close(&mut self, path: &Path) {
         self.version += 1;
         self.open.retain(|open, _| !open.starts_with(path));
@@ -99,13 +83,11 @@ impl Atlas {
         self.open.values()
     }
 
-    // Shows every file of a crowded folder, out of its piles.
     pub fn spread(&mut self, dir: &Path) {
         self.version += 1;
         self.spread.insert(dir.to_path_buf());
     }
 
-    // Puts the files of a crowded folder back in their piles.
     pub fn pile(&mut self, dir: &Path) {
         self.version += 1;
         self.spread.remove(dir);
@@ -115,7 +97,6 @@ impl Atlas {
         self.spread.contains(dir)
     }
 
-    // Hides a card, closing it first with everything open inside.
     pub fn hide(&mut self, place: Place, name: impl Into<String>) {
         self.version += 1;
         let mark = match &place {
@@ -137,7 +118,6 @@ impl Atlas {
         self.hidden.remove(place);
     }
 
-    // Every hidden card and group back.
     pub fn show_all(&mut self) {
         self.version += 1;
         self.hidden.clear();
@@ -156,7 +136,6 @@ impl Atlas {
             .map(|(place, (name, _))| (place, name.as_str()))
     }
 
-    // How many cards and groups are off the home.
     pub fn hidden_count(&self) -> usize {
         self.hidden.len() + self.groups.iter().filter(|group| group.is_hidden()).count()
     }
@@ -166,7 +145,6 @@ impl Atlas {
         self.dives.insert((file.to_path_buf(), at.to_vec()));
     }
 
-    // Closes a symbol with every symbol open inside it.
     pub fn surface(&mut self, file: &Path, at: &[usize]) {
         self.version += 1;
         self.dives
@@ -183,7 +161,6 @@ impl Atlas {
             .map(|(file, at)| (file.as_path(), at.as_slice()))
     }
 
-    // The symbols down the indexes, outermost first; none when the outline no longer has them.
     pub fn symbols_at(&self, file: &Path, at: &[usize]) -> Option<Vec<&Symbol>> {
         let mut symbols = self.outlines.get(file)?.as_slice();
         let mut chain = Vec::with_capacity(at.len());
@@ -195,7 +172,6 @@ impl Atlas {
         Some(chain)
     }
 
-    // The trail of names that leads to a symbol, which holds while its lines move.
     pub fn trail(&self, file: &Path, at: &[usize]) -> Option<Vec<String>> {
         symbol::trail(self.outlines.get(file)?, at)
     }
@@ -208,13 +184,11 @@ impl Atlas {
         &self.nudges
     }
 
-    // How far a card was moved by hand from where the layout puts it.
     pub fn nudge(&mut self, key: impl Into<String>, by: (f32, f32)) {
         self.version += 1;
         self.nudges.insert(key.into(), by);
     }
 
-    // Every card back where the layout puts it; groups stay.
     pub fn untangle(&mut self) {
         self.version += 1;
         self.nudges.clear();
@@ -228,7 +202,6 @@ impl Atlas {
         self.groups.iter().find(|group| group.holds(key))
     }
 
-    // Puts cards together in a new group, out of any group they were in, and gives its id.
     pub fn group(&mut self, keys: Vec<String>) -> Option<u64> {
         self.version += 1;
         if keys.is_empty() {
@@ -248,7 +221,6 @@ impl Atlas {
         self.groups.retain(|group| group.id() != id);
     }
 
-    // A blank name leaves the group as it was.
     pub fn rename(&mut self, id: u64, name: &str) {
         self.version += 1;
         let name = name.trim();
@@ -280,7 +252,6 @@ impl Atlas {
         }
     }
 
-    // Takes a card out of its group; a group left empty goes.
     pub fn leave(&mut self, key: &str) {
         self.version += 1;
         for group in &mut self.groups {
@@ -289,14 +260,12 @@ impl Atlas {
         self.groups.retain(|group| !group.members().is_empty());
     }
 
-    // The card is in a hidden group, so it is off the home.
     pub fn is_veiled(&self, key: &str) -> bool {
         self.groups
             .iter()
             .any(|group| group.is_hidden() && group.holds(key))
     }
 
-    // How the home is now, to come back to it the same.
     pub fn arrangement(&self) -> Arrangement {
         let dives = self
             .dives
@@ -319,7 +288,6 @@ impl Atlas {
         }
     }
 
-    // Takes back where cards were moved and the groups made of them.
     pub fn rearrange(&mut self, nudges: BTreeMap<String, (f32, f32)>, groups: Vec<Group>) {
         self.version += 1;
         self.nudges = nudges;

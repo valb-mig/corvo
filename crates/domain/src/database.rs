@@ -4,13 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::port::Fs;
 use crate::scan;
 
-// The databases a project works with, and the code that talks to them.
-//
-// A database is known from evidence: a dependency in a manifest, a key in an env file (never its
-// value), an image in a compose file, a Prisma provider, a database file. Code is then marked by
-// what it mentions: a client by name (`rusqlite`, `supabase`) ties it to that database, and a
-// plain SQL call (`.execute(`, `DB::`, `sqlx::`) to every SQL database the project has.
-
 const SIZE: usize = 512 * 1024;
 const EVIDENCE: usize = 3;
 
@@ -104,7 +97,6 @@ const DEPENDENCIES: &[(&str, Engine)] = &[
     ("@google-cloud/firestore", Firebase),
 ];
 
-// Matched in lowercase code.
 const MARKS: &[(&str, Mark)] = &[
     ("sqlite", Mark::Engine(Sqlite)),
     ("postgres", Mark::Engine(Postgres)),
@@ -157,12 +149,10 @@ impl Usage {
         self.found.keys().copied().collect()
     }
 
-    // Where each database was seen, a few places at most.
     pub fn evidence(&self, engine: Engine) -> &[String] {
         self.found.get(&engine).map_or(&[], Vec::as_slice)
     }
 
-    // The databases a file talks to, or any file inside a folder.
     pub fn of(&self, path: &Path) -> Vec<Engine> {
         let mut engines = BTreeSet::new();
         for (file, used) in &self.files {
@@ -173,7 +163,6 @@ impl Usage {
         engines.into_iter().collect()
     }
 
-    // The databases a piece of code talks to.
     pub fn code(&self, text: &str) -> Vec<Engine> {
         resolve(&marks(text), &self.found)
     }
@@ -306,7 +295,6 @@ fn dependencies(text: &str, note: &mut impl FnMut(Engine, Option<&str>)) {
     }
 }
 
-// Keys only: a value can hold a password.
 fn env(text: &str, note: &mut impl FnMut(Engine, Option<&str>)) {
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else {
@@ -399,7 +387,6 @@ fn prisma(text: &str, note: &mut impl FnMut(Engine, Option<&str>)) {
     }
 }
 
-// SQLite that ships with the language: an import line, not a word in a string.
 fn stdlib_sqlite(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|line| {
         let module = line.contains("\"bun:sqlite\"")

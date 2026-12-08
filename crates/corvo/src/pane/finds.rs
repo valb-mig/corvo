@@ -22,26 +22,20 @@ use gpui_kit::{
 
 use crate::pane::code::Code;
 
-// How long typing rests before the files are looked through again.
 const SETTLE: Duration = Duration::from_millis(200);
-// The most hits a search keeps.
 const MOST: usize = 5000;
 const ROW: f32 = 22.;
 
 pub enum Event {
-    // A hit was picked: its file, and where it is in the text that was looked through.
     Open(PathBuf, Range<usize>),
 }
 
-// A line of the results: a file with how many hits it holds, or one of its hits.
 #[derive(Clone, Copy)]
 enum Line {
     File(usize),
     Hit(usize, usize),
 }
 
-// The search through the files of the project in front, in the drawer of the code: what is
-// looked for and how, what replaces it, and the hits, file by file.
 pub struct Finds {
     bench: Entity<Workbench>,
     code: Entity<Code>,
@@ -52,13 +46,10 @@ pub struct Finds {
     regex: bool,
     replacing: bool,
     found: Option<Found>,
-    // Why the query finds nothing, when it does not hold.
     fault: Option<String>,
     busy: bool,
-    // The files whose hits are folded away.
     folded: HashSet<PathBuf>,
     scroll: UniformListScrollHandle,
-    // Each search takes the next turn; one whose turn has passed stops, and is not shown.
     turn: Arc<AtomicUsize>,
     _soon: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -102,7 +93,6 @@ impl Finds {
         }
     }
 
-    // The keys go to the query, all of it selected; a text given takes its place first.
     pub fn focus(&mut self, text: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let changed = text.is_some_and(|text| {
             let changed = *self.query.read(cx).value() != *text;
@@ -121,14 +111,12 @@ impl Finds {
         }
     }
 
-    // The keys are in the query or in what replaces it.
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
         [&self.query, &self.with]
             .iter()
             .any(|field| field.read(cx).focus_handle(cx).is_focused(window))
     }
 
-    // The files changed: the hits are looked for again, should there be a query.
     pub fn rerun(&mut self, cx: &mut Context<Self>) {
         if !self.query.read(cx).value().is_empty() {
             self.soon(cx);
@@ -151,7 +139,6 @@ impl Finds {
         }));
     }
 
-    // Looks through the files off the main thread; the search before it, if still going, stops.
     fn seek(&mut self, cx: &mut Context<Self>) {
         self._soon = None;
         let turn = self.turn.fetch_add(1, Ordering::SeqCst) + 1;
@@ -224,7 +211,6 @@ impl Finds {
         cx.notify();
     }
 
-    // Asks before replacing every hit, telling how many and in how many files.
     fn ask_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.found.as_ref().filter(|found| found.hits > 0) else {
             return;
@@ -260,7 +246,6 @@ impl Finds {
         });
     }
 
-    // Replaces the hits shown: in the editor of a file open in the code, on disk for the rest.
     fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(found), Ok(Some(finder))) = (self.found.take(), self.query(cx).finder()) else {
             return;
@@ -316,7 +301,6 @@ impl Finds {
         lines
     }
 
-    // A file's name, and the folder it is in from the project down.
     fn shown(&self, path: &Path, cx: &App) -> (SharedString, SharedString) {
         let rest = self
             .bench

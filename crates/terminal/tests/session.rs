@@ -16,7 +16,6 @@ fn sh() -> (Terminal, UnboundedReceiver<Event>) {
     Terminal::spawn(launch).expect("sh starts")
 }
 
-// Waits until the screen shows what is looked for.
 fn until(terminal: &Terminal, found: impl Fn(&Frame) -> bool) -> Frame {
     let start = Instant::now();
     loop {

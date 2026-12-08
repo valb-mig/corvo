@@ -16,16 +16,11 @@ use crate::git::tint;
 
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-// How wide a tab grows before its name is cut with `…`.
 const WIDEST: f32 = 240.;
-// The bar, and the room above the tabs in it.
 const HEIGHT: f32 = 34.;
 const ROOM: f32 = 4.;
-// Between two tabs, holding the line that parts them.
 const GAP: f32 = 4.;
-// Before the first tab and after the last, so the curves at the foot of the active one show.
 const INSET: f32 = 8.;
-// The top corners of the active tab, and the curves its sides take into the line at its foot.
 const CORNER: f32 = 8.;
 const FLARE: f32 = 6.;
 
@@ -51,19 +46,16 @@ impl Item {
         }
     }
 
-    // How the file stands against the last commit: its letter follows the name.
     pub fn change(mut self, change: Option<Change>) -> Self {
         self.change = change;
         self
     }
 
-    // Shown dim after the name, as the folder that tells apart files of the same name.
     pub fn detail(mut self, detail: Option<String>) -> Self {
         self.detail = detail.map(Into::into);
         self
     }
 
-    // Shown while the mouse is on the tab, as the whole path of the file.
     pub fn tip(mut self, tip: impl Into<SharedString>) -> Self {
         self.tip = Some(tip.into());
         self
@@ -97,7 +89,6 @@ impl Bar {
         self
     }
 
-    // Where the tabs scroll to, so the active one can be brought in sight.
     pub fn scroll(mut self, scroll: &ScrollHandle) -> Self {
         self.scroll = Some(scroll.clone());
         self
@@ -126,7 +117,6 @@ impl RenderOnce for Bar {
         let tabs = self.items.into_iter().enumerate().map(|(ix, item)| {
             let group = SharedString::from(format!("tab:{}", item.id));
             let picked = active == Some(ix);
-            // The line between two tabs, left out beside the active one.
             let parted = ix + 1 < count && !picked && active != Some(ix + 1);
             let on_pick = on_pick.clone();
             let on_close = on_close.clone();
@@ -136,7 +126,6 @@ impl RenderOnce for Bar {
                 }
             };
             let closer = close.clone();
-            // Only the active tab reads bright; the others light up under the mouse.
             let name = div()
                 .min_w_0()
                 .truncate()
@@ -150,7 +139,6 @@ impl RenderOnce for Bar {
                     .text_color(muted.opacity(0.7))
                     .child(detail)
             });
-            // How the file stands against the last commit, as the letter git lists it with.
             let change = item.change.map(|change| {
                 div()
                     .flex_shrink_0()
@@ -159,9 +147,6 @@ impl RenderOnce for Bar {
                     .text_color(tint(change, cx))
                     .child(change.letter().to_string())
             });
-            // The close button sits where the dot of an unsaved file is, the dot giving way to
-            // it under the mouse. A saved file shows it only on the active tab or under the
-            // mouse.
             let button = Button::ghost(ElementId::Name(format!("close:{}", item.id).into()))
                 .icon(IconName::Close)
                 .on_click(move |_, window, cx| {
@@ -192,7 +177,6 @@ impl RenderOnce for Bar {
                         })
                         .child(button),
                 );
-            // The others take a soft fill under the mouse, set in from their edges.
             let fill = (!picked).then(|| {
                 div()
                     .absolute()
@@ -245,7 +229,6 @@ impl RenderOnce for Bar {
                         pick(ix, window, cx);
                     }
                 })
-                // The middle button closes a tab, as in a browser.
                 .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
                     cx.stop_propagation();
                     closer(window, cx);
@@ -270,7 +253,6 @@ impl RenderOnce for Bar {
             .flex_shrink_0()
             .w_full()
             .h(px(HEIGHT))
-            // The line the tabs stand on, across the whole pane and not only under the tabs.
             .child(
                 div()
                     .absolute()
@@ -284,8 +266,6 @@ impl RenderOnce for Bar {
     }
 }
 
-// The active tab: an outline rising from the line at its foot, rounded on top, filled with the
-// ground of the pane so that it opens into the file below it.
 fn shape(line: Hsla, ground: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -305,8 +285,6 @@ fn shape(line: Hsla, ground: Hsla) -> impl IntoElement {
     .right(px(-FLARE))
 }
 
-// A stroke is traced on half pixels, so its one pixel lands on one row of them and meets the
-// line at the foot.
 fn outline(bounds: Bounds<Pixels>, mut path: PathBuilder, closed: bool) -> PathBuilder {
     let half = px(if closed { 0. } else { 0.5 });
     let (flare, corner) = (px(FLARE), px(CORNER));
@@ -347,9 +325,7 @@ fn outline(bounds: Bounds<Pixels>, mut path: PathBuilder, closed: bool) -> PathB
     path
 }
 
-// A quarter circle from `from` to `to`, whose tangents meet at `corner`.
 fn quarter(path: &mut PathBuilder, from: Point<Pixels>, corner: Point<Pixels>, to: Point<Pixels>) {
-    // How far along the tangents the control points sit for a cubic to make a quarter circle.
     const K: f32 = 0.552_284_8;
     path.cubic_bezier_to(to, from + (corner - from) * K, to + (corner - to) * K);
 }

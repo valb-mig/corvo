@@ -24,20 +24,13 @@ pub enum Event {
     Enter(Uuid),
 }
 
-// The list of workspaces the window opens on: the workspaces down the left, and the one picked
-// on the right, with its projects, their stacks and their branches. Picking one only shows it;
-// Enter, its Open or a double click opens it.
 pub struct Home {
     spaces: Entity<Workspaces>,
     facts: Entity<Facts>,
     picked: Option<Uuid>,
     name: Entity<field::State>,
-    // The name of the picked workspace, turned into a field.
     renaming: Option<(Uuid, Entity<field::State>, Subscription)>,
-    // The workspace asked about being removed, and how many chats would go with it.
     removing: Option<(Uuid, usize)>,
-    // The workspaces another corvo has open, looked at again each time the window comes to the
-    // front.
     elsewhere: HashSet<Uuid>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -76,7 +69,6 @@ impl Home {
         };
         facts.update(cx, |facts, cx| facts.weigh(&projects, cx));
         let focus = cx.focus_handle();
-        // With no workspace yet, the cursor waits in the field that adds one.
         if empty {
             name.update(cx, |state, cx| state.focus(window, cx));
         } else {
@@ -110,7 +102,6 @@ impl Home {
         }
     }
 
-    // The list as other corvos left it, and which workspaces they have open.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.spaces.update(cx, |spaces, _| spaces.refresh()) {
             notice::error(err.to_string(), window, cx);
@@ -125,8 +116,6 @@ impl Home {
         cx.notify();
     }
 
-    // Whether another corvo has the workspace open, told in a notice when it has. While this
-    // window shows the list, it holds no workspace itself.
     fn open_elsewhere(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let open = Claims::config().is_ok_and(|claims| claims.held(id));
         let changed = if open {
@@ -156,7 +145,6 @@ impl Home {
             .unwrap_or_default()
     }
 
-    // Reads again where the projects of the picked workspace stand in git.
     fn look(&self, cx: &mut Context<Self>) {
         let Some(id) = self.picked else {
             return;
@@ -179,7 +167,6 @@ impl Home {
         cx.notify();
     }
 
-    // Picks the workspace `by` places above or below the picked one, stopping at the ends.
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         let ids: Vec<Uuid> = self
             .spaces
@@ -201,7 +188,6 @@ impl Home {
         self.pick(ids[next], window, cx);
     }
 
-    // Opens the workspace, with only this project on its home when one is given.
     fn open(
         &mut self,
         id: Uuid,
@@ -241,8 +227,6 @@ impl Home {
         cx.notify();
     }
 
-    // Asks first, telling how many chats would go with it. One another corvo has open stays: its
-    // chats are being written there.
     fn ask_remove(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_elsewhere(id, window, cx) {
             return;
@@ -255,7 +239,6 @@ impl Home {
         cx.notify();
     }
 
-    // The workspace goes with its chats; the one after it, or else before it, is picked.
     fn remove(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         self.removing = None;
         let next = {
@@ -308,7 +291,6 @@ impl Home {
         cx.notify();
     }
 
-    // The name typed in goes to the workspace; a blank one leaves it as it was.
     fn renamed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, state, _)) = self.renaming.take() else {
             return;
@@ -323,7 +305,6 @@ impl Home {
         cx.notify();
     }
 
-    // Puts away a question or a name being typed, leaving things as they were.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.renaming.take().is_some() {
             self.focus.focus(window, cx);
@@ -332,8 +313,6 @@ impl Home {
         cx.notify();
     }
 
-    // Asks for a folder, then links it to the workspace, or puts it in place of a project that
-    // was moved.
     fn browse(
         &mut self,
         id: Uuid,
@@ -398,7 +377,6 @@ impl Home {
         cx.notify();
     }
 
-    // The keys of the list act only while it has them, not while a field is being typed in.
     fn listening(&self, window: &Window) -> bool {
         self.focus.is_focused(window)
     }
@@ -460,7 +438,6 @@ impl Render for Home {
     }
 }
 
-// The workspaces some corvo has open.
 fn held(spaces: &Workspaces) -> HashSet<Uuid> {
     let Ok(claims) = Claims::config() else {
         return HashSet::new();
@@ -473,12 +450,10 @@ fn held(spaces: &Workspaces) -> HashSet<Uuid> {
         .collect()
 }
 
-// What is told when a workspace is open in another corvo.
 pub(crate) fn elsewhere(name: &str) -> String {
     format!("{name} is open in another corvo window; close it there to open it here")
 }
 
-// A path with the home folder as `~`.
 pub(crate) fn tilde(path: &Path) -> String {
     if let Some(home) = std::env::home_dir()
         && let Ok(rest) = path.strip_prefix(&home)

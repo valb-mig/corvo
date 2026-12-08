@@ -3,9 +3,6 @@ use std::path::Path;
 use crate::Node;
 use crate::port::Fs;
 
-// A look over every file of a project, bounded so a huge one stays quick: no deeper than DEPTH
-// folders, no more than ENTRIES entries, and never into vendored or built folders.
-
 const ENTRIES: usize = 8000;
 const DEPTH: usize = 12;
 
@@ -23,7 +20,6 @@ pub(crate) const SKIP: &[&str] = &[
     ".git",
 ];
 
-// Tells whether every entry was looked at, false when it stopped at ENTRIES.
 pub fn files(fs: &dyn Fs, root: &Path, mut visit: impl FnMut(&Node)) -> bool {
     let mut stack = vec![(root.to_path_buf(), 0)];
     let mut seen = 0;

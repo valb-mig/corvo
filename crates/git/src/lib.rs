@@ -15,20 +15,14 @@ use corvo_domain::{
 
 use read::COMMIT;
 
-// How many commits a comparison lists at most.
 const COMPARED: usize = 500;
-// How many branches tracking nothing are measured against the main one.
 const MEASURED: usize = 40;
 
-// Git as the dev has it installed, run once per question. Reading takes no optional locks, so
-// it never stands in the way of the git the dev or an agent runs meanwhile.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GitCli;
 
 impl Git for GitCli {
     fn repo(&self, dir: &Path) -> io::Result<Option<Repo>> {
-        // The way up to the top of the repository, so the root keeps the folder's own spelling,
-        // and where git keeps its own files, for what it left half done.
         let up = git(dir, &["rev-parse", "--show-cdup", "--absolute-git-dir"])?;
         if !up.status.success() {
             return Ok(None);
@@ -77,7 +71,6 @@ impl Git for GitCli {
         if out.status.success() && !out.stdout.is_empty() {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
         }
-        // Not in the last commit, or no commit yet: the whole file is new.
         whole(root, &inner)
     }
 
@@ -134,7 +127,6 @@ impl Git for GitCli {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let out = git(root, &args)?;
             if !out.status.success() {
-                // A branch with no commit yet, or a repository with none: nothing to list.
                 return Ok(Vec::new());
             }
             Ok(read::commits(
@@ -145,8 +137,6 @@ impl Git for GitCli {
         let commits = if text.is_empty() {
             run(&[], None)?
         } else {
-            // The text is looked for in the message, the author, a hash and a path; the lists
-            // come together newest first, each commit once.
             let grep = format!("--grep={text}");
             let author = format!("--author={text}");
             let mut found = run(&["-i", "--fixed-strings", &grep], None)?;
@@ -188,7 +178,6 @@ impl Git for GitCli {
         let out = checked(root, &["show", "-s", "--decorate=full", format, rev, "--"])?;
         let head = head_branch(root);
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        // The whole message stands where the subject does; split it after.
         let mut commit = read::commits(&text, head.as_deref())
             .into_iter()
             .next()
@@ -292,7 +281,6 @@ impl Git for GitCli {
                 branch.base = apart(root, main, &branch.name).ok();
             }
         }
-        // The branch checked out first, then the main one, then the newest.
         local.sort_by_key(|branch| (!branch.head, Some(&branch.name) != main.as_ref()));
         Ok(Refs {
             local,
@@ -314,7 +302,6 @@ impl Git for GitCli {
         let behind = apart(root, base, head).map(|a| a.behind).unwrap_or(0);
         let parted = format!("{base}...{head}");
         let files = files(root, &[parted.as_str()], false)?;
-        // A merge done in memory, written nowhere but the object store, lists what would stop.
         let tried = git(
             root,
             &[
@@ -415,7 +402,6 @@ impl Git for GitCli {
     }
 }
 
-// Git to read with: no optional locks, nothing to answer, plain English.
 fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
     Command::new("git")
         .arg("-C")
@@ -428,7 +414,6 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
         .output()
 }
 
-// A read that fails with what git said.
 fn checked(dir: &Path, args: &[&str]) -> io::Result<Output> {
     let out = git(dir, args)?;
     if !out.status.success() {
@@ -437,9 +422,6 @@ fn checked(dir: &Path, args: &[&str]) -> io::Result<Output> {
     Ok(out)
 }
 
-// Git to change things with. Nothing may wait on the dev at a prompt no one sees: no editor
-// opens (merges and rebases keep the message git prepared), and a remote that wants a password
-// or a host key fails at once with what it said.
 fn write(dir: &Path, call: &op::Call) -> io::Result<Output> {
     let mut command = Command::new("git");
     command
@@ -472,7 +454,6 @@ fn write(dir: &Path, call: &op::Call) -> io::Result<Output> {
 fn failure(out: &Output) -> io::Error {
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
     let (err, out) = (said(&out.stderr), said(&out.stdout));
-    // A merge that stops on a conflict says so on its output, and only hints on its errors.
     let why = if out.contains("CONFLICT") || err.is_empty() {
         if out.is_empty() { err } else { out }
     } else {
@@ -481,7 +462,6 @@ fn failure(out: &Output) -> io::Error {
     io::Error::other(why)
 }
 
-// The whole of a file git does not know yet, as a patch that adds it.
 fn whole(root: &Path, inner: &str) -> io::Result<String> {
     let out = git(
         root,
@@ -506,8 +486,6 @@ fn untracked(root: &Path, inner: &str) -> io::Result<bool> {
     Ok(!out.stdout.is_empty())
 }
 
-// The files a range touched: `a b` for a commit against its parent, `a...b` for what b has since
-// it parted from a, or a root commit alone.
 fn files(root: &Path, range: &[&str], root_commit: bool) -> io::Result<Vec<FileStat>> {
     let run = |kind: &str| -> io::Result<String> {
         let mut args = if root_commit {
@@ -524,7 +502,6 @@ fn files(root: &Path, range: &[&str], root_commit: bool) -> io::Result<Vec<FileS
     Ok(read::files(&run("--numstat")?, &run("--name-status")?))
 }
 
-// How far `head` went from `base`.
 fn apart(root: &Path, base: &str, head: &str) -> io::Result<Apart> {
     let range = format!("{base}...{head}");
     let out = checked(root, &["rev-list", "--left-right", "--count", &range])?;
@@ -535,7 +512,6 @@ fn apart(root: &Path, base: &str, head: &str) -> io::Result<Apart> {
     Ok(Apart { ahead, behind })
 }
 
-// The branch checked out, for telling it apart in the history.
 fn head_branch(root: &Path) -> Option<String> {
     let out = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()?;
     out.status
@@ -543,8 +519,6 @@ fn head_branch(root: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-// The branch a repository counts as its main one: the one its remote names as its own, kept
-// here; else the usual names; else the one checked out.
 fn main_branch(
     root: &Path,
     local: &[corvo_domain::Branch],
@@ -578,7 +552,6 @@ fn main_branch(
         .or_else(|| local.iter().find(|b| b.head).map(|b| b.name.clone()))
 }
 
-// The file's path inside the repository, as git writes it.
 fn inside(root: &Path, file: &Path) -> Option<String> {
     let inner = file.strip_prefix(root).ok()?;
     let parts: Vec<_> = inner
@@ -588,7 +561,6 @@ fn inside(root: &Path, file: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-// The path with the `..` of the way up taken out.
 fn clean(path: &Path) -> PathBuf {
     let mut clean = PathBuf::new();
     for part in path.components() {

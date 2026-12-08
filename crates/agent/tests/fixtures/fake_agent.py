@@ -1,12 +1,9 @@
 import json
 import sys
 
-# A tiny ACP agent over stdio, one JSON message per line, for the hub's tests.
-
 state = {"model": "opus", "effort": "high"}
 images = "--images" in sys.argv
 sessions = 0
-# Whether the client shows a command's terminal: the output and exit of a command come apart then.
 terminals = False
 
 
@@ -119,7 +116,6 @@ def prompt(id, params):
         update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "_meta": {"terminal_output": output}})
         update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "status": "completed", "content": [{"type": "terminal", "terminalId": "t3"}]})
         send({"id": id, "result": {"stopReason": "end_turn"}})
-        # The command ends after the turn, and the agent goes on by itself.
         exit = dict(terminal, exit_code=None, signal=None)
         update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "_meta": {"terminal_exit": exit}})
         update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "build done"}})

@@ -24,17 +24,13 @@ use crate::pane::overview::Overview;
 use crate::repos::Repos;
 
 const IDLE: Duration = Duration::from_secs(60);
-// How long typing rests before the changes against the last commit are marked again.
 const REMARK: Duration = Duration::from_millis(150);
 
 pub enum Event {
     Active(PathBuf),
     Saved(PathBuf),
-    // The cursor of the active file went to another line (0-based).
     Cursor(PathBuf, u32),
-    // The last tab was closed; the code stays shown, empty.
     Emptied,
-    // Put away, back to the home.
     Dismissed,
 }
 
@@ -44,19 +40,14 @@ enum View {
     Binary(u64),
 }
 
-// The changes marked in a file's editor, against the file as the commit it was read at has it.
 struct Marked {
     marks: editor::Marks,
     head: Option<String>,
-    // The file in that commit, once read; none when it is not there.
     base: Option<String>,
     read: bool,
-    // The next marking, a moment after the last keystroke.
     _soon: Option<Task<()>>,
 }
 
-// The bar that finds in the active file: what is looked for and what replaces it, kept while
-// the bar is closed for the next time it opens.
 struct Find {
     query: Entity<field::State>,
     replace: Entity<field::State>,
@@ -65,8 +56,6 @@ struct Find {
     _subs: Vec<Subscription>,
 }
 
-// The open files, each in a tab, over the home while shown; put away, they stay open for the
-// next time.
 pub struct Code {
     bench: Entity<Workbench>,
     hub: Entity<Hub>,
@@ -75,17 +64,12 @@ pub struct Code {
     shown: bool,
     views: HashMap<PathBuf, View>,
     texts: HashMap<PathBuf, editor::Rope>,
-    // Each file's text as last read from or written to disk: its tab is dirty while the editor's
-    // differs from it.
     saved: HashMap<PathBuf, editor::Rope>,
     subs: HashMap<PathBuf, Vec<Subscription>>,
     marked: HashMap<PathBuf, Marked>,
-    // The line each file's cursor was last seen on.
     lines: HashMap<PathBuf, u32>,
     find: Option<Find>,
     finding: bool,
-    // Where the tabs scroll to, and the tab last brought in sight there: a tab made active, by a
-    // click or a file opened from elsewhere, scrolls into sight once.
     tab_scroll: ScrollHandle,
     revealed: Option<usize>,
     _repos: Subscription,
@@ -101,7 +85,6 @@ impl Code {
         repos: Entity<Repos>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // A new commit, or a file that came into git or left it, marks the open files anew.
         let watch = cx.observe(&repos, |this, _, cx| this.rebase_all(cx));
         Self {
             bench,
@@ -207,14 +190,12 @@ impl Code {
         }
     }
 
-    // Reads the file as the last commit has it, unless it was read at that commit already.
     fn rebase(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Some(View::Text(state)) = self.views.get(path) else {
             return;
         };
         let repos = self.repos.read(cx);
         let Some(repo) = repos.repo_of(path) else {
-            // Out of every repository, or out of git now: nothing to mark.
             if let Some(marked) = self.marked.remove(path) {
                 marked.marks.clear(cx);
             }
@@ -251,7 +232,6 @@ impl Code {
         cx.spawn(async move |this, cx| {
             let base = task.await;
             this.update(cx, |this, cx| {
-                // A newer commit came while this one was read.
                 let Some(marked) = this.marked.get_mut(&key).filter(|m| m.head == head) else {
                     return;
                 };
@@ -275,8 +255,6 @@ impl Code {
         }
     }
 
-    // Marks what the text in the editor changed from the last commit. A file the commit does
-    // not have is all new, and only its bars show; one git leaves out has none.
     fn remark(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Some(View::Text(state)) = self.views.get(path) else {
             return;
@@ -332,8 +310,6 @@ impl Code {
             this.sync(&key, event, cx);
         });
 
-        // The editor is told of every change of it, the cursor's blink too: only a new line
-        // is told on.
         let key = path.to_path_buf();
         let follow = cx.observe(&state, move |this, state, cx| {
             let line = state.read(cx).cursor_position().line;
@@ -367,8 +343,6 @@ impl Code {
             .update(cx, |hub, _| hub.change(path, changes, || last.to_string()));
     }
 
-    // The text changed: the tab is dirty unless it is back to what is on disk, as after undoing
-    // every edit since the last save.
     fn touch(&mut self, path: &Path, state: &Entity<editor::State>, cx: &mut Context<Self>) {
         let same = self
             .saved
@@ -399,7 +373,6 @@ impl Code {
         cx.notify();
     }
 
-    // Back to the home, which reads its open folders and files again; the tabs stay.
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = false;
         self.home.update(cx, |home, cx| home.refresh(window, cx));
@@ -407,7 +380,6 @@ impl Code {
         cx.notify();
     }
 
-    // Over the home again with the tabs left open, or with none.
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = true;
         self.focus(window, cx);
@@ -419,7 +391,6 @@ impl Code {
         self.shown
     }
 
-    // The line (0-based) of a file's cursor, when it is open as text.
     pub fn line(&self, path: &Path, cx: &App) -> Option<u32> {
         match self.views.get(path)? {
             View::Text(state) => Some(state.read(cx).cursor_position().line),
@@ -435,8 +406,6 @@ impl Code {
         self.forget(&[path], window, cx);
     }
 
-    // Lets go of the editors of tabs closed already, as with files gone to the trash; the tab
-    // in front takes the keys, or the code stays empty.
     pub fn forget(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
@@ -456,9 +425,6 @@ impl Code {
         cx.notify();
     }
 
-    // Opens the bar that finds in the active file, with what is selected in it as the query
-    // when that is one line; again, it takes the keys back. With `replace`, its line to replace
-    // opens too, and takes them.
     pub fn find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shown {
             return;
@@ -483,12 +449,10 @@ impl Code {
         cx.notify();
     }
 
-    // The bar is open over the code in sight.
     pub fn is_finding(&self) -> bool {
         self.shown && self.finding
     }
 
-    // Closes the bar: no file shows its matches any more, and the keys go back to the editor.
     pub fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.finding = false;
         for view in self.views.values() {
@@ -500,14 +464,12 @@ impl Code {
         cx.notify();
     }
 
-    // What is selected in the file in front, when it is on one line.
     pub fn selected_line(&self, cx: &App) -> Option<String> {
         let (_, state) = self.active_in(cx)?;
         let selected = state.read(cx).selected_value();
         (!selected.is_empty() && !selected.contains('\n')).then(|| selected.to_string())
     }
 
-    // The text of each file open with changes not saved, as it is in its editor.
     pub fn unsaved(&self, cx: &App) -> HashMap<PathBuf, String> {
         let tabs = self.bench.read(cx).tabs();
         self.views
@@ -520,8 +482,6 @@ impl Code {
             .collect()
     }
 
-    // Replaces what the finder finds in a file open as text, in its editor, where it can be
-    // undone and is left to save; how many it replaced. None for a file not open so.
     pub fn replace_in(
         &mut self,
         path: &Path,
@@ -541,7 +501,6 @@ impl Code {
         Some(count)
     }
 
-    // Opens a file with the bytes in `range` selected and in sight.
     pub fn reveal_range(
         &mut self,
         path: &Path,
@@ -589,7 +548,6 @@ impl Code {
         self.find.as_mut().expect("made above")
     }
 
-    // Marks the matches of the query in the active file, from where it is scrolled to.
     fn seek(&mut self, cx: &mut Context<Self>) {
         let (Some(find), true) = (&self.find, self.finding) else {
             return;
@@ -605,7 +563,6 @@ impl Code {
         cx.notify();
     }
 
-    // To the match after the current one, or before it.
     fn step(&mut self, back: bool, cx: &mut Context<Self>) {
         let Some((_, state)) = self.active(cx) else {
             return;
@@ -620,7 +577,6 @@ impl Code {
         cx.notify();
     }
 
-    // Replaces the current match and goes to the next, or replaces them all.
     fn replace(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(find), Some((_, state))) = (&self.find, self.active(cx)) else {
             return;
@@ -657,7 +613,6 @@ impl Code {
         cx.notify();
     }
 
-    // What the bar tells of the matches in the active file.
     fn count(&self, cx: &App) -> Count {
         let Some((find, (_, state))) = self.find.as_ref().zip(self.active_in(cx)) else {
             return Count::Idle;
@@ -703,9 +658,6 @@ impl Code {
         self.find(true, window, cx);
     }
 
-    // Files that moved, each from its path before to the one after: their editors open again
-    // where they went, with what was typed in them, so the language and the language server
-    // follow the new name. The cursor of the file in front stays where it was.
     pub fn moved(
         &mut self,
         moves: &[(PathBuf, PathBuf)],
@@ -716,7 +668,6 @@ impl Code {
             return;
         }
         for (old, new) in moves {
-            // What is on disk went along: the tab stays as dirty as it was.
             let saved = self.saved.get(old).cloned();
             let Some(view) = self.drop_view(old, cx) else {
                 continue;
@@ -746,8 +697,6 @@ impl Code {
         cx.notify();
     }
 
-    // The files open in the languages given, handed to their language server: one installed
-    // since they were opened takes them.
     pub fn reattach(&mut self, langs: &[Lang], cx: &mut Context<Self>) {
         let tabs = self.bench.read(cx).tabs();
         let docs: Vec<(PathBuf, Lang, String)> = self
@@ -767,8 +716,6 @@ impl Code {
         });
     }
 
-    // Takes a file's editor away, with all that was kept of it, and tells the language server
-    // it closed.
     fn drop_view(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<View> {
         self.hub.update(cx, |hub, _| hub.close(path));
         self.texts.remove(path);
@@ -794,12 +741,10 @@ impl Code {
         }
     }
 
-    // The tab in front is a file open as text, in an editor to take the keys.
     pub fn has_editor(&self, cx: &App) -> bool {
         self.active_in(cx).is_some()
     }
 
-    // The keys go to the editor of the active tab, when it has one.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, state)) = self.active(cx) {
             state.update(cx, |state, cx| state.focus(window, cx));
@@ -831,8 +776,6 @@ impl Code {
         Some(body)
     }
 
-    // Where the active file is, over its code: its project, the folders down to it and its
-    // name, so files of the same name in different projects tell apart.
     fn crumbs(&self, cx: &App) -> Option<Crumbs> {
         let bench = self.bench.read(cx);
         let path = bench.tabs().active()?.path();
@@ -928,7 +871,6 @@ impl Render for Code {
     }
 }
 
-// With no tab open, where the editor would be.
 fn empty(cx: &App) -> AnyElement {
     div()
         .size_full()

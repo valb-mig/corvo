@@ -3,8 +3,6 @@ use std::path::Path;
 use crate::port::Fs;
 use crate::{Docker, Manifest, built_on, docker, manifests};
 
-// What a project is made of past its languages, read off the main thread: the frameworks it is
-// built on, the packages its manifests name, and how it runs in containers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Anatomy {
     frameworks: Vec<&'static str>,
@@ -13,7 +11,6 @@ pub struct Anatomy {
 }
 
 impl Anatomy {
-    // The one that shapes the project most first.
     pub fn frameworks(&self) -> &[&'static str] {
         &self.frameworks
     }

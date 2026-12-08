@@ -6,7 +6,6 @@ use gpui_kit::{
     RenderOnce, SharedString, Styled as _, Window, div, px,
 };
 
-// The width of a drawer, and of one that needs more room, as one with lines of code in it.
 pub const WIDTH: f32 = 280.;
 pub const WIDE: f32 = 360.;
 
@@ -61,12 +60,10 @@ pub fn beside(body: impl IntoElement, drawer: Option<Drawer>) -> Div {
         .children(drawer)
 }
 
-// The tabs along the top of a drawer that holds more than one panel.
 pub fn tabs() -> Div {
     h_flex().gap_1().px_2().py_1().flex_shrink_0()
 }
 
-// A tab of a drawer: its icon and name, pressed while its panel is the one shown.
 pub fn tab(
     id: impl Into<ElementId>,
     glyph: Glyph,

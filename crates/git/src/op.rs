@@ -1,10 +1,7 @@
-// What git is run with for each thing the dev asks.
-
 use std::io;
 
 use corvo_domain::{Doing, Op, Reset};
 
-// One run of git: its arguments, and what goes to its input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
     pub args: Vec<String>,
@@ -22,7 +19,6 @@ where
     }
 }
 
-// Arguments, then `--`, then paths.
 fn on<I, S>(args: I, paths: &[String]) -> Call
 where
     I: IntoIterator<Item = S>,
@@ -38,8 +34,6 @@ fn stash(index: usize) -> String {
     format!("stash@{{{index}}}")
 }
 
-// The runs an op takes, in order; the first that fails stops the rest. `doing` is what the
-// repository has half done, for what goes on, skips or gives up.
 pub fn plan(op: &Op, doing: Option<&Doing>) -> io::Result<Vec<Call>> {
     let nothing = || io::Error::other("Nothing is half done in this repository.");
     Ok(match op {
@@ -177,7 +171,6 @@ pub fn plan(op: &Op, doing: Option<&Doing>) -> io::Result<Vec<Call>> {
         }
         Op::PruneWorktrees => vec![call(["worktree", "prune"])],
         Op::Continue => vec![match doing.ok_or_else(nothing)? {
-            // The merge is done once committed, with the message git prepared.
             Doing::Merge { .. } => call(["commit", "--no-edit"]),
             Doing::Rebase { .. } => call(["rebase", "--continue"]),
             Doing::CherryPick { .. } => call(["cherry-pick", "--continue"]),

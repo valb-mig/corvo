@@ -11,14 +11,10 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-// What the project in front is made of, as the status bar opens it: the frameworks it is built
-// on, its languages with their share of the files, how it runs in containers, and the packages
-// of each manifest, listed once the manifest is clicked.
 #[derive(Default)]
 pub struct Stack {
     shares: Vec<Share>,
     anatomy: Anatomy,
-    // The manifests whose packages are listed, by their file.
     unfolded: HashSet<&'static str>,
 }
 
@@ -101,8 +97,6 @@ impl Stack {
         list
     }
 
-    // The services of the compose file, then the Dockerfiles none of them is built from, then
-    // the configs of nginx.
     fn docker(&self, docker: &Docker, cx: &App) -> Div {
         let theme = cx.theme();
         let (muted, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
@@ -189,8 +183,6 @@ impl Stack {
         list
     }
 
-    // A manifest's row, its count of packages on the right; a click lists them under it, those
-    // needed only to work on the project last.
     fn manifest(&self, manifest: &Manifest, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (muted, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
@@ -262,8 +254,6 @@ impl Stack {
     }
 }
 
-// The port a mapping publishes on the host: `8090` of `127.0.0.1:8090:80`, or the port itself
-// when it maps none.
 fn published(port: &str) -> &str {
     let parts: Vec<&str> = port.split(':').collect();
     match parts.len() {
@@ -272,7 +262,6 @@ fn published(port: &str) -> &str {
     }
 }
 
-// A part of the popup under its title.
 fn section(title: &str, body: impl IntoElement, cx: &App) -> Div {
     v_flex()
         .gap_1()

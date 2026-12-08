@@ -6,7 +6,6 @@ use corvo_domain::port::Fs;
 use corvo_domain::server::Registry;
 use corvo_domain::{Node, mix, profile};
 
-// Files by path; a folder is there while some file is under it.
 struct Disk(BTreeSet<PathBuf>);
 
 impl Fs for Disk {

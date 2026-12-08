@@ -18,7 +18,6 @@ use gpui_kit::{
 use super::facts::Branch;
 use super::{Home, count, tilde};
 
-// The widest the grid of projects gets.
 const GRID: f32 = 920.;
 
 impl Home {
@@ -39,7 +38,6 @@ impl Home {
             .into_any_element()
     }
 
-    // No workspace yet: what one is.
     fn blank(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         v_flex()
@@ -70,7 +68,6 @@ impl Home {
         let projects = space.projects().to_vec();
         let removing = self.removing.filter(|(asked, _)| *asked == id);
 
-        // The title, or the field it turns into.
         let title: AnyElement = match &self.renaming {
             Some((renamed, state, _)) if *renamed == id => {
                 let view = cx.entity().downgrade();
@@ -205,7 +202,6 @@ impl Home {
         page.child(grid).into_any_element()
     }
 
-    // `3 projects · PHP, Node · 41 files changed`
     fn summary(&self, projects: &[PathBuf], cx: &Context<Self>) -> String {
         if projects.is_empty() {
             return "No projects linked".to_owned();
@@ -223,7 +219,6 @@ impl Home {
         if !stacks.is_empty() {
             parts.push(stacks.join(", "));
         }
-        // Projects that share a repository count its changes once.
         let mut roots: HashSet<&Path> = HashSet::new();
         let changed: usize = projects
             .iter()
@@ -288,7 +283,6 @@ impl Home {
             return self.lost(id, ix, project, &name, cx);
         }
 
-        // The framework the project is built on, else the language most of it is written in.
         let framework = profile.as_ref().and_then(Profile::framework);
         let top = profile
             .as_ref()
@@ -353,7 +347,6 @@ impl Home {
             .child(h_flex().gap_1().flex_shrink_0().children(stamps));
 
         let stack: AnyElement = match &profile {
-            // Still being counted.
             None => v_flex()
                 .gap_2()
                 .child(div().h(px(4.)).w_full().rounded_full().bg(theme.muted))
@@ -441,8 +434,6 @@ impl Home {
                 let plus = if profile.is_whole() { "" } else { "+" };
                 format!("{}{plus} files", profile.files())
             });
-        // The count of files, or what a click does while the mouse is on the card. Only the
-        // visibility changes on hover: a display changed by a hover style breaks the paint.
         let corner = div()
             .flex_shrink_0()
             .text_xs()
@@ -496,7 +487,6 @@ impl Home {
             .into_any_element()
     }
 
-    // A project whose folder is gone: found again elsewhere, or unlinked.
     fn lost(
         &self,
         id: Uuid,
@@ -586,7 +576,6 @@ impl Home {
     }
 }
 
-// The brand color of a language, as its logo has it.
 fn color(language: &str, fallback: &Hsla) -> Hsla {
     logo(language)
         .map(|(_, hex)| tint(hex))

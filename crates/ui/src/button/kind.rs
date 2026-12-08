@@ -21,7 +21,6 @@ impl Kind for Primary {
     }
 }
 
-// For what can't be undone, as removing.
 pub struct Danger;
 
 impl Kind for Danger {

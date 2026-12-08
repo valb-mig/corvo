@@ -5,7 +5,6 @@ use corvo_domain::port::SettingStore;
 use corvo_domain::{CodeSize, Settings};
 use serde::{Deserialize, Serialize};
 
-// What the dev set, in one file; a setting it lacks loads as its default.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct File {

@@ -23,7 +23,6 @@ fn header(spot: &Spot) -> f32 {
     spot.y + HEIGHT / 2.
 }
 
-// The middle of the block a card holds.
 fn middle(spot: &Spot) -> f32 {
     let (first, last) = (&spot.children[0], spot.children.last().unwrap());
     (first.y + last.y + HEIGHT) / 2.
@@ -59,7 +58,6 @@ fn a_lone_child_sits_level_with_its_card() {
 
 #[test]
 fn open_siblings_make_room_for_each_other() {
-    // The root holds a folder with three cards, a folder with two, and a file.
     let root = card(vec![
         card(vec![leaf(), leaf(), leaf()]),
         card(vec![leaf(), leaf()]),
@@ -104,7 +102,6 @@ fn a_block_starts_further_down_than_a_card_would() {
     let kids = &layout.roots[0].children;
     assert_eq!(kids[1].y, kids[0].y + HEIGHT + BLOCK);
     assert_eq!(kids[2].y, kids[1].y + HEIGHT + GAP);
-    // The first card of a column has nothing above it to stand apart from.
     let alone = layout_of(vec![apart, leaf()]);
     assert_eq!(alone.children[0].y, PAD);
 }
@@ -255,7 +252,6 @@ fn zoomed_out_and_scrolled_the_sight_takes_in_more_of_the_graph() {
         (w, h),
         ((1000. + 2. * AROUND) / 0.5, (800. + 2. * AROUND) / 0.5)
     );
-    // A card scrolled past the bottom of the viewport is out of sight.
     assert!(!touches((x, y, w, h), (0., 3000., WIDTH, HEIGHT)));
 }
 
@@ -266,9 +262,7 @@ fn before_the_viewport_is_known_everything_is_in_sight() {
 
 #[test]
 fn a_curve_reaches_past_its_ends_when_its_cards_are_close() {
-    // Far apart, the curve stays between its ends.
     assert_eq!(reach((0., 0.), (400., 100.)), (0., 0., 400., 100.));
-    // Close, it bends out past both.
     let (x, _, w, _) = reach((0., 0.), (10., 100.));
     assert_eq!((x, x + w), (10. - SPAN / 2., SPAN / 2.));
 }

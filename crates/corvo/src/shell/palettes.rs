@@ -16,12 +16,9 @@ use crate::palette::{self, Listed, Offer};
 
 use super::Shell;
 
-// The room above the palette, under the window's bar.
 const UNDER_BAR: f32 = 40.;
-// How far the palette drops into place as it opens.
 const DROP: f32 = 8.;
 
-// What corvo's own palette asks for.
 const COMMANDS: &str = "Switch workspace or project, open a window, run a command";
 
 impl Shell {
@@ -43,8 +40,6 @@ impl Shell {
         self.toggle_palette(Palette::Corvo, window, cx);
     }
 
-    // Opens the palette of the window in front, or corvo's own; the one open closes, and the
-    // other one open takes its place, with nothing typed.
     pub(super) fn toggle_palette(
         &mut self,
         which: Palette,
@@ -63,7 +58,6 @@ impl Shell {
         }
     }
 
-    // The files the palette in front finds, walked off the main thread; corvo's own finds none.
     pub(super) fn walk_for_palette(&mut self, cx: &mut Context<Self>) {
         if self.scene.palette() == Some(Palette::Corvo) {
             return;
@@ -75,8 +69,6 @@ impl Shell {
         }
     }
 
-    // The placeholder of the palette under a window's bar: the window's own, unless corvo's is
-    // open.
     pub(super) fn asking(&self, own: &'static str) -> &'static str {
         if self.scene.palette() == Some(Palette::Corvo) {
             COMMANDS
@@ -85,7 +77,6 @@ impl Shell {
         }
     }
 
-    // What corvo's own palette offers, found by what is typed in it.
     pub(super) fn commands(&self, cx: &Context<Self>) -> Vec<Offer> {
         let query = self.palette.read(cx).query(cx).to_string();
         let workspaces: Vec<(Uuid, String, usize)> = self
@@ -108,8 +99,6 @@ impl Shell {
         palette::corvo(&cx.entity().downgrade(), of, &query)
     }
 
-    // The palette opened, with nothing typed, the keys in it: the window in front's own, the
-    // home's with only the home, which finds the files of every project, or corvo's.
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.before = window.focused(cx);
         self.palette
@@ -120,14 +109,12 @@ impl Shell {
         cx.notify();
     }
 
-    // Closes the palette, the keys going back where they were.
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scene.close_palette() {
             self.palette_closed(window, cx);
         }
     }
 
-    // The keys go back where they were before the palette opened.
     fn palette_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.before.take() {
             Some(before) => before.focus(window, cx),
@@ -136,9 +123,6 @@ impl Shell {
         cx.notify();
     }
 
-    // Walks the files of every project linked off the main thread, for the home's palette,
-    // unless the same projects were walked. Each path is shown from the folder its project is
-    // in, so it starts with the project's name.
     pub(super) fn walk_home(&mut self, cx: &mut Context<Self>) {
         const MOST: usize = 20_000;
         let projects = self.bench.read(cx).atlas().projects().to_vec();
@@ -149,7 +133,6 @@ impl Shell {
         {
             return;
         }
-        // Empty while it walks, so it walks once.
         self.home_files = Some((projects.clone(), Rc::default()));
         let task = cx.background_executor().spawn({
             let projects = projects.clone();
@@ -177,7 +160,6 @@ impl Shell {
         .detach();
     }
 
-    // Walks the files of the project in front off the main thread, unless they were walked.
     pub(super) fn walk(&mut self, cx: &mut Context<Self>) {
         const MOST: usize = 20_000;
         let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
@@ -186,12 +168,9 @@ impl Shell {
         if self.index.contains_key(&root) {
             return;
         }
-        // Empty while it walks, so it walks once.
         self.index.insert(root.clone(), Rc::default());
         let task = cx.background_executor().spawn({
             let root = root.clone();
-            // Each path as the palette shows and searches it, made here rather than on each
-            // key typed.
             async move {
                 corvo_fs::files(&root, MOST)
                     .into_iter()
@@ -210,8 +189,6 @@ impl Shell {
         .detach();
     }
 
-    // The home's palette, over the graph: the files of every project, Enter showing the one
-    // picked on the graph and Ctrl+Enter opening it in the code.
     pub(super) fn home_palette(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         if self.scene.palette() == Some(Palette::Corvo) {
             let offers = self.commands(cx);
@@ -238,9 +215,6 @@ impl Shell {
             .child(self.palette("Find a file", offers, Some(hint), cx))
     }
 
-    // The palette under the bar: a search over what the window offers, the arrows and Enter or a
-    // click to pick. A click anywhere else closes it. It drops a little into place as it opens,
-    // fading in.
     pub(super) fn palette(
         &self,
         placeholder: &'static str,
@@ -264,7 +238,6 @@ impl Shell {
                 asker.update(cx, |_, cx| cx.notify()).ok();
             })
             .on_confirm(move |at, window, cx| {
-                // Ctrl+Enter picks it the other way, when it has one.
                 let ctrl = window.modifiers().control;
                 let Some(run) = offers.get(at.row).map(|offer| match (&offer.alt, ctrl) {
                     (Some(alt), true) => alt.clone(),
@@ -277,7 +250,6 @@ impl Shell {
                     .ok();
                 run(window, cx);
             })
-            // Esc with nothing typed: closed once the key is done with, unless Esc closed it.
             .on_cancel(move |window, cx| {
                 let leaver = leaver.clone();
                 window.defer(cx, move |window, cx| {
@@ -342,7 +314,6 @@ impl Shell {
     }
 }
 
-// An offer as a row of the palette: its icon, its name, and what tells it apart, muted.
 fn item(offer: &Offer) -> CommandItem {
     let (glyph, label, detail) = (offer.glyph, offer.label.clone(), offer.detail.clone());
     CommandItem::new().label(label.clone()).child(move |_, cx| {

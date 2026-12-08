@@ -1,12 +1,9 @@
-// An agent the chat can talk to: how to start it, speaking ACP over its stdio, and how to install
-// it when it is not there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSpec {
     id: String,
     name: String,
     program: String,
     args: Vec<String>,
-    // The agent's own program, when another one starts it: without it the agent is not there.
     needs: Option<String>,
     install: String,
 }
@@ -59,7 +56,6 @@ impl AgentSpec {
     }
 }
 
-// The agents known, the first being the one a new chat starts with.
 pub fn agents() -> Vec<AgentSpec> {
     vec![
         AgentSpec::new(
@@ -99,7 +95,6 @@ pub fn agents() -> Vec<AgentSpec> {
     ]
 }
 
-// What the agent lets the dev pick for a session; each is there only if the agent offers it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub model: Option<Choice>,
@@ -107,7 +102,6 @@ pub struct Options {
     pub mode: Option<Choice>,
 }
 
-// One pick: its values and the one in use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub id: String,
@@ -133,7 +127,6 @@ impl Choice {
 }
 
 impl Pick {
-    // A mode that goes on without asking the dev first.
     pub fn is_risky(&self) -> bool {
         let words = format!("{} {}", self.id, self.name).to_lowercase();
         [

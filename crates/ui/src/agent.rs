@@ -7,8 +7,6 @@ use gpui_kit::{
 
 use crate::language_icon::tint;
 
-// The logos of agents (Simple Icons, CC0, and LobeHub Icons, MIT; see assets/agents/NOTICE.md),
-// drawn in their brand color, lifted when too dark to see.
 macro_rules! logo {
     ($file:literal) => {
         include_str!(concat!("../assets/agents/", $file, ".svg"))
@@ -25,7 +23,6 @@ fn logo(agent: &str) -> Option<(&'static str, u32)> {
     }
 }
 
-// The logo of an agent in its color, on a soft square of it.
 #[derive(IntoElement)]
 pub struct AgentLogo {
     agent: String,
@@ -67,7 +64,6 @@ impl RenderOnce for AgentLogo {
     }
 }
 
-// The glyph of what a step does.
 pub fn step_glyph(kind: StepKind) -> Glyph {
     match kind {
         StepKind::Read => Glyph::FileText,
@@ -89,7 +85,6 @@ pub enum Sign {
     Del,
 }
 
-// The lines of a change, the part that changed with a few kept lines around it.
 pub fn diff_lines(old: &str, new: &str) -> Vec<(Sign, String)> {
     const AROUND: usize = 2;
     let old: Vec<&str> = old.lines().collect();

@@ -6,14 +6,11 @@ use uuid::Uuid;
 use crate::Arrangement;
 use crate::port::{Saved, Store};
 
-// Its id is a UUID, never handed out again: a workspace made after another is removed can't
-// take what was kept under the old one's id, like its chats.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Workspace {
     id: Uuid,
     name: String,
     projects: Vec<PathBuf>,
-    // How its home was left.
     home: Arrangement,
 }
 
@@ -64,7 +61,6 @@ pub fn owner<'a>(file: &Path, projects: &'a [PathBuf]) -> Option<&'a Path> {
 pub struct Workspaces {
     store: Box<dyn Store>,
     items: Vec<Workspace>,
-    // The one picked last on their list, picked again when the list comes back.
     last: Option<Uuid>,
 }
 
@@ -86,12 +82,10 @@ impl Workspaces {
         self.items.iter().find(|item| item.id == id)
     }
 
-    // The one picked last, while it is still there.
     pub fn last(&self) -> Option<Uuid> {
         self.last.filter(|id| self.get(*id).is_some())
     }
 
-    // Reads the list again, for what another corvo changed in it.
     pub fn refresh(&mut self) -> io::Result<()> {
         let saved = self.store.load()?;
         self.items = saved.items;
@@ -168,8 +162,6 @@ impl Workspaces {
         })
     }
 
-    // Points a project that was moved at where it is now, in the same place among the others. If
-    // the new place is linked already, the old one just goes.
     pub fn relocate(&mut self, id: Uuid, from: &Path, to: &Path) -> io::Result<()> {
         self.change(|saved| {
             let Some(item) = item_mut(&mut saved.items, id) else {
@@ -190,7 +182,6 @@ impl Workspaces {
         })
     }
 
-    // Has the home open next time with only this project, isolated, or with all of them.
     pub fn focus(&mut self, id: Uuid, project: Option<&Path>) -> io::Result<()> {
         self.change(|saved| {
             let Some(item) = item_mut(&mut saved.items, id) else {
@@ -207,7 +198,6 @@ impl Workspaces {
         })
     }
 
-    // Keeps how the home was left, saving only when it changed.
     pub fn arrange(&mut self, id: Uuid, home: Arrangement) -> io::Result<()> {
         self.change(|saved| {
             let Some(item) = item_mut(&mut saved.items, id) else {
@@ -221,8 +211,6 @@ impl Workspaces {
         })
     }
 
-    // Makes a change to the list as it is kept now, not as this corvo read it: another corvo may
-    // have saved it since. What is kept after the change becomes the list.
     fn change(&mut self, mut edit: impl FnMut(&mut Saved) -> bool) -> io::Result<()> {
         let saved = self.store.update(&mut edit)?;
         self.items = saved.items;

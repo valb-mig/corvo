@@ -4,10 +4,6 @@ use std::path::Path;
 use crate::manifest::{Manifest, Package, manifests};
 use crate::port::Fs;
 
-// The frameworks a project is built on, told by what the manifests at its root depend on.
-
-// Each framework by the names it is depended on as, those that shape a project most first: a
-// Laravel app with Vue in it is a Laravel app, a Next.js one is not called React.
 const FRAMEWORKS: &[(&str, &[&str])] = &[
     ("Laravel", &["laravel/framework"]),
     ("Lumen", &["laravel/lumen-framework"]),
@@ -59,13 +55,10 @@ const FRAMEWORKS: &[(&str, &[&str])] = &[
     ("Vite", &["vite"]),
 ];
 
-// The frameworks of a project, the one that shapes it most first; none for a project whose
-// manifests name none.
 pub fn frameworks(fs: &dyn Fs, root: &Path) -> Vec<&'static str> {
     built_on(&manifests(fs, root))
 }
 
-// The frameworks these manifests name, the one that shapes the project most first.
 pub fn built_on(manifests: &[Manifest]) -> Vec<&'static str> {
     let names: HashSet<&str> = manifests
         .iter()

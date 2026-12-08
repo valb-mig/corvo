@@ -24,20 +24,12 @@ use super::parts::{
 use super::{Ctx, short};
 use crate::palette::{Offer, finds};
 
-// The height of a commit's row, and the room each lane of the graph takes.
 const ROW: f32 = 28.;
 const LANE: f32 = 14.;
-// How wide the list of commits on the right is, and the most of a row the names pointing at
-// a commit take, so its message keeps some room.
 const PANEL: f32 = 480.;
 const REFS: f32 = 170.;
-// How long typing in the filter waits before looking again.
 const SETTLE: Duration = Duration::from_millis(250);
 
-// The history of the repository shown: the commit picked in the middle, with its message, where
-// it is, what can be done to it, its files and their patch; and on the right its commits
-// newest first, with the graph of the branches beside them, filtered by a text or by a branch, or
-// the reflog.
 pub struct History {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -46,7 +38,6 @@ pub struct History {
     log: Log,
     commits: Vec<Commit>,
     rows: Vec<Row>,
-    // The last page came full: there may be more.
     more: bool,
     loading: bool,
     branches: Vec<String>,
@@ -139,7 +130,6 @@ impl History {
         self.read(false, cx);
     }
 
-    // Reads the first page again, or the next one after those listed.
     fn read(&mut self, more: bool, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
@@ -461,7 +451,6 @@ impl History {
             .into_any_element()
     }
 
-    // The last row, reading the next page when clicked.
     fn more_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
         row("git-more", false, cx)
@@ -797,7 +786,6 @@ impl Render for History {
     }
 }
 
-// The colors the lanes of the graph go round.
 fn palette(cx: &App) -> [Hsla; 4] {
     let theme = cx.theme();
     [
@@ -808,8 +796,6 @@ fn palette(cx: &App) -> [Hsla; 4] {
     ]
 }
 
-// One row of the graph: the lanes running past, those coming down into the commit, those leaving
-// it, and its dot; HEAD's a ring.
 fn paint_row(
     row: &Row,
     head: bool,
