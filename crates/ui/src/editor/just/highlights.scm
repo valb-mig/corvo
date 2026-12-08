@@ -1,7 +1,3 @@
-; The highlights of tree-sitter-just's own queries, with its captures renamed to the ones
-; gpui-component's themes colour: a capture it has no colour for falls back to its first word only,
-; so `constant.builtin.boolean` would be a constant, not a boolean.
-
 [
   "export"
   "import"
@@ -13,7 +9,6 @@
   "else"
 ] @keyword
 
-; Variables
 
 (value
   (identifier) @variable)
@@ -24,7 +19,6 @@
 (assignment
   left: (identifier) @variable)
 
-; Recipes and functions
 
 (recipe_header
   name: (identifier) @function)
@@ -44,7 +38,6 @@
 (module
   name: (identifier) @type)
 
-; Operators
 
 [
   ":="
@@ -65,7 +58,6 @@
   ":"
 ] @operator
 
-; Punctuation
 
 "," @punctuation.delimiter
 
@@ -82,7 +74,6 @@
 
 [ "`" "```" ] @punctuation.special
 
-; Literals
 
 (boolean) @boolean
 
@@ -93,13 +84,11 @@
 
 (escape_sequence) @string.escape
 
-; Comments
 
 (comment) @comment
 
 (shebang) @preproc
 
-; Settings and attributes that `just` knows
 
 (setting
   left: (identifier) @keyword

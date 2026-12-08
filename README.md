@@ -84,7 +84,8 @@ the agents installed show in the picker.
 
 ### Requirements
 
-- Rust 1.99, pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
+- Rust 1.99, pinned in [`rust-toolchain.toml`](rust-toolchain.toml). rustup and CI use it; Arch's
+  own `rust` package has no rustup and ignores the file, so the pin follows the version pacman ships
 - Vulkan drivers
 - Wayland or X11 development libraries
 - `git`
@@ -171,7 +172,18 @@ just sweep    # drop build artifacts untouched for two weeks (needs cargo-sweep)
 
 The `just` recipes clean `target/` on their own when `rustc` changes. CI runs `rustfmt --check`
 and `just check` on every push to `main` and every pull request. Clippy's lints are denied in the
-workspace manifest too, so a bare `cargo clippy` holds the same line.
+workspace manifest too, so a bare `cargo clippy` holds the same line; rustc's own warnings stay
+warnings while working, and only `just check` denies them.
+
+Dependencies build optimized and keep only line tables for debug info: enough to follow a backtrace
+through them without weighing on every link. CI builds once and throws the build away, so it turns
+off incremental state and debug info.
+
+Justfiles are highlighted with `tree-sitter-just`'s own queries, in `crates/ui/src/editor/just/`,
+with its captures renamed to the ones gpui-component's themes colour. A capture with no colour
+falls back to its first word only: `constant.builtin.boolean` would be a constant, not a boolean.
+Recipe bodies and backticks are highlighted as bash: `just` runs them with `sh` unless the
+justfile sets another shell. A recipe with a shebang of its own is left as it is.
 
 ### Crates
 
