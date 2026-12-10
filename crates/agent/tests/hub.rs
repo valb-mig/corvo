@@ -296,6 +296,30 @@ fn a_failure_says_what_the_agent_sent_with_it() {
 }
 
 #[test]
+fn the_agent_log_keeps_every_run() {
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_agent.py");
+    let fake = fake.to_string_lossy().into_owned();
+    let spec = AgentSpec::new("logged", "Logged", "python3", &["-I", &fake], "");
+    let (first, _) = start(spec.clone());
+    let log = first.log("logged");
+    let _ = std::fs::remove_file(&log);
+    first.warm("logged", &project());
+    let (second, _) = start(spec);
+    second.warm("logged", &project());
+    let runs = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("--- started by corvo")
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while runs() < 2 {
+        assert!(Instant::now() < deadline, "the log lost a run");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
 fn an_agent_whose_own_program_is_missing_is_not_there() {
     let (hub, _) = start(
         AgentSpec::new("ghost", "Ghost", "python3", &[], "npm i -g ghost")

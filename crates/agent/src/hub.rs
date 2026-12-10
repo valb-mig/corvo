@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -15,6 +17,8 @@ use serde_json::{Value, json};
 
 use crate::conn::{Conn, Incoming, lock};
 use crate::map::{self, MODE, Patch};
+
+const LOG_LIMIT: u64 = 4 << 20;
 
 #[derive(Debug)]
 pub enum Event {
@@ -145,6 +149,10 @@ impl Hub {
         {
             self.shared.when_ready(&spec, cwd, |_, _, _| {});
         }
+    }
+
+    pub fn log(&self, agent: &str) -> PathBuf {
+        log(agent)
     }
 
     pub fn is_open(&self, chat: u64) -> bool {
@@ -423,7 +431,9 @@ impl Shared {
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
         let shared = Arc::downgrade(self);
         let agent = spec.id().to_owned();
-        let log = log(spec.id());
+        let log = append(&log(spec.id()))
+            .map(Stdio::from)
+            .unwrap_or_else(|_| Stdio::null());
         Conn::spawn(&program, spec.args(), cwd, &self.hide, log, move |msg| {
             if let Some(shared) = shared.upgrade() {
                 shared.incoming(&agent, msg);
@@ -837,17 +847,26 @@ fn cancelled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 
-fn log(agent: &str) -> Stdio {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
+fn log(agent: &str) -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .unwrap_or_else(std::env::temp_dir)
         .join("corvo")
-        .join("agents");
-    std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::File::create(dir.join(format!("{agent}.log"))))
-        .map(Stdio::from)
-        .unwrap_or_else(|_| Stdio::null())
+        .join("agents")
+        .join(format!("{agent}.log"))
+}
+
+fn append(path: &Path) -> io::Result<File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    if fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
+        fs::rename(path, path.with_extension("old.log"))?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "--- started by corvo {}", std::process::id())?;
+    Ok(file)
 }
 
 fn find(program: &str) -> Option<PathBuf> {
