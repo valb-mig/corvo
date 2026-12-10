@@ -56,6 +56,9 @@ def prompt(id, params):
     session = params["sessionId"]
     blocks = params["prompt"]
     text = " ".join(block["text"] for block in blocks if block["type"] == "text")
+    if "overload" in text:
+        send({"id": id, "error": {"code": -32603, "message": "Internal error", "data": "the model is overloaded"}})
+        return
     for block in blocks:
         if block["type"] == "image":
             text += " [%s %d]" % (block["mimeType"], len(block["data"]))

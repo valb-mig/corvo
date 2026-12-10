@@ -246,6 +246,25 @@ fn a_lost_session_starts_anew_and_is_told() {
     assert!(text.contains("You are joining"));
 }
 
+fn ended(events: &mut UnboundedReceiver<Event>) -> End {
+    loop {
+        if let Event::Ended { end, .. } = next(events) {
+            return end;
+        }
+    }
+}
+
+#[test]
+fn a_failure_says_what_the_agent_sent_with_it() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "overload");
+    assert_eq!(
+        ended(&mut events),
+        End::Failed("Internal error: the model is overloaded".to_owned())
+    );
+}
+
 #[test]
 fn an_agent_whose_own_program_is_missing_is_not_there() {
     let (hub, _) = start(

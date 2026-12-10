@@ -1,5 +1,5 @@
 use agent_client_protocol_schema::v1::{
-    ContentBlock, Meta, PermissionOption, PermissionOptionKind, SessionConfigKind,
+    ContentBlock, Error, Meta, PermissionOption, PermissionOptionKind, SessionConfigKind,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState,
     StopReason, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdateFields, ToolKind,
 };
@@ -273,4 +273,18 @@ pub fn end(reason: &StopReason) -> End {
         StopReason::Refusal => End::Failed("the agent refused".to_owned()),
         _ => End::Done,
     }
+}
+
+pub fn why(err: &Error) -> String {
+    let said = if err.message.is_empty() {
+        err.code.to_string()
+    } else {
+        err.message.clone()
+    };
+    let data = match &err.data {
+        None | Some(Value::Null) => return said,
+        Some(Value::String(text)) => text.clone(),
+        Some(data) => data.to_string(),
+    };
+    format!("{said}: {data}")
 }

@@ -4,12 +4,13 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use agent_client_protocol_schema::v1::{
-    InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
+    Error, InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
     RequestPermissionRequest, SessionNotification, SessionUpdate, SetSessionConfigOptionResponse,
 };
 use base64::Engine as _;
 use corvo_domain::{AgentSpec, Ask, End, Message, Options, image_mime};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::conn::{Conn, Incoming, lock};
@@ -272,7 +273,7 @@ impl Hub {
                     };
                     match result {
                         Ok(_) => shared.emit(Event::Mode { chat, current }),
-                        Err(err) => shared.emit(Event::Notice(err)),
+                        Err(err) => shared.emit(Event::Notice(map::why(&err))),
                     }
                 }),
             );
@@ -285,10 +286,7 @@ impl Hub {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<SetSessionConfigOptionResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<SetSessionConfigOptionResponse>(result);
                 match parsed {
                     Ok(response) => shared.emit(Event::Options {
                         chat,
@@ -406,10 +404,7 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<InitializeResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<InitializeResponse>(result);
                 match parsed {
                     Ok(hello) => {
                         let can = hello.agent_capabilities;
@@ -476,10 +471,7 @@ impl Shared {
                     let Some(shared) = shared.upgrade() else {
                         return;
                     };
-                    let parsed = result.and_then(|value| {
-                        serde_json::from_value::<LoadSessionResponse>(value)
-                            .map_err(|err| err.to_string())
-                    });
+                    let parsed = parse::<LoadSessionResponse>(result);
                     match parsed {
                         Ok(loaded) => {
                             let options = map::options(
@@ -501,10 +493,7 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<NewSessionResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<NewSessionResponse>(result);
                 match parsed {
                     Ok(new) => {
                         let options = map::options(
@@ -608,15 +597,17 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let end = match result.and_then(|value| {
-                    serde_json::from_value::<PromptResponse>(value).map_err(|err| err.to_string())
-                }) {
-                    Ok(response) => map::end(&response.stop_reason),
-                    Err(err) => End::Failed(err),
-                };
-                shared.emit(Event::Ended { chat, end });
+                shared.finish(chat, result);
             }),
         );
+    }
+
+    fn finish(&self, chat: u64, result: Result<Value, Error>) {
+        let end = match parse::<PromptResponse>(result) {
+            Ok(response) => map::end(&response.stop_reason),
+            Err(why) => End::Failed(why),
+        };
+        self.emit(Event::Ended { chat, end });
     }
 
     fn incoming(self: &Arc<Self>, agent: &str, msg: Incoming) {
@@ -758,6 +749,12 @@ fn told(context: Option<String>, text: &str) -> String {
         ),
         _ => text.to_owned(),
     }
+}
+
+fn parse<T: DeserializeOwned>(result: Result<Value, Error>) -> Result<T, String> {
+    result
+        .map_err(|err| map::why(&err))
+        .and_then(|value| serde_json::from_value(value).map_err(|err| err.to_string()))
 }
 
 fn url(path: &Path) -> String {
