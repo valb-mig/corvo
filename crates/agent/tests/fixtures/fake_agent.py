@@ -3,7 +3,9 @@ import sys
 
 state = {"model": "opus", "effort": "high"}
 images = "--images" in sys.argv
+loads = "--no-load" not in sys.argv
 sessions = 0
+known = set()
 terminals = False
 
 
@@ -54,11 +56,16 @@ def update(session, body):
 
 def prompt(id, params):
     session = params["sessionId"]
+    if session not in known:
+        send({"id": id, "error": {"code": -32002, "message": "Resource not found", "data": {"sessionId": session}}})
+        return
     blocks = params["prompt"]
     text = " ".join(block["text"] for block in blocks if block["type"] == "text")
     if "overload" in text:
         send({"id": id, "error": {"code": -32603, "message": "Internal error", "data": "the model is overloaded"}})
         return
+    if "evict" in text:
+        known.discard(session)
     for block in blocks:
         if block["type"] == "image":
             text += " [%s %d]" % (block["mimeType"], len(block["data"]))
@@ -136,14 +143,16 @@ while True:
     params = msg.get("params") or {}
     if method == "initialize":
         terminals = ((params.get("clientCapabilities") or {}).get("_meta") or {}).get("terminal_output") is True
-        send({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": images}}}})
+        send({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": loads, "promptCapabilities": {"image": images}}}})
     elif method == "session/new":
         sessions += 1
+        known.add("s%d" % sessions)
         send({"id": id, "result": {"sessionId": "s%d" % sessions, "configOptions": config(), "modes": MODES}})
     elif method == "session/load":
         if params["sessionId"] == "lost":
             send({"id": id, "error": {"code": -32000, "message": "no such session"}})
         else:
+            known.add(params["sessionId"])
             update(params["sessionId"], {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "old"}})
             send({"id": id, "result": {"configOptions": config()}})
     elif method == "session/set_config_option":

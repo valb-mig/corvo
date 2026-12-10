@@ -255,6 +255,36 @@ fn ended(events: &mut UnboundedReceiver<Event>) -> End {
 }
 
 #[test]
+fn a_session_the_agent_lost_loads_back_and_the_message_goes_through() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "evict");
+    assert_eq!(ended(&mut events), End::Done);
+    hub.prompt(1, "again");
+    let Event::Ready { session, .. } = next(&mut events) else {
+        panic!("not loaded back");
+    };
+    assert_eq!(session, "s1");
+    assert_eq!(reply(&mut events), "echo: again");
+    assert_eq!(ended(&mut events), End::Done);
+}
+
+#[test]
+fn a_lost_session_the_agent_cannot_load_is_let_go() {
+    let (hub, mut events) = fake(&["--no-load"]);
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "evict");
+    assert_eq!(ended(&mut events), End::Done);
+    hub.prompt(1, "again");
+    let End::Failed(why) = ended(&mut events) else {
+        panic!("not failed");
+    };
+    assert!(why.contains("lost this chat's session"), "{why}");
+    assert!(why.contains("s1"), "{why}");
+    assert!(!hub.is_open(1));
+}
+
+#[test]
 fn a_failure_says_what_the_agent_sent_with_it() {
     let (hub, mut events) = hub();
     hub.open(1, "fake", &project(), None, None);

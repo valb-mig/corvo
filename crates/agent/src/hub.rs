@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use agent_client_protocol_schema::v1::{
-    Error, InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
+    Error, ErrorCode, InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
     RequestPermissionRequest, SessionNotification, SessionUpdate, SetSessionConfigOptionResponse,
 };
 use base64::Engine as _;
@@ -98,6 +98,7 @@ struct Running {
 struct Session {
     agent: String,
     id: Option<String>,
+    cwd: PathBuf,
     loading: bool,
     context: Option<String>,
     queued: Vec<Message>,
@@ -177,6 +178,7 @@ impl Hub {
                 Session {
                     agent: agent.to_owned(),
                     id: None,
+                    cwd: project.to_path_buf(),
                     loading: false,
                     context,
                     queued: Vec::new(),
@@ -590,6 +592,7 @@ impl Shared {
 
     fn send(self: &Arc<Self>, chat: u64, conn: &Arc<Conn>, session: &str, prompt: Vec<Value>) {
         let shared = Arc::downgrade(self);
+        let again = (conn.clone(), session.to_owned(), prompt.clone());
         conn.call(
             "session/prompt",
             json!({ "sessionId": session, "prompt": prompt }),
@@ -597,7 +600,13 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                shared.finish(chat, result);
+                match result {
+                    Err(err) if err.code == ErrorCode::ResourceNotFound => {
+                        let (conn, session, prompt) = again;
+                        shared.revive(chat, &conn, session, prompt, &err);
+                    }
+                    result => shared.finish(chat, result),
+                }
             }),
         );
     }
@@ -608,6 +617,65 @@ impl Shared {
             Err(why) => End::Failed(why),
         };
         self.emit(Event::Ended { chat, end });
+    }
+
+    fn revive(
+        self: &Arc<Self>,
+        chat: u64,
+        conn: &Arc<Conn>,
+        id: String,
+        prompt: Vec<Value>,
+        lost: &Error,
+    ) {
+        let mut state = lock(&self.state);
+        let load = state
+            .sessions
+            .get(&chat)
+            .and_then(|session| state.agents.get(&session.agent))
+            .and_then(|running| running.load);
+        let cwd = match state.sessions.get_mut(&chat) {
+            Some(session) if load == Some(true) && session.id.as_deref() == Some(&id) => {
+                session.loading = true;
+                session.cwd.clone()
+            }
+            _ => {
+                drop(state);
+                self.failed(chat, lost_session(&map::why(lost)));
+                return;
+            }
+        };
+        drop(state);
+        let shared = Arc::downgrade(self);
+        let retry = conn.clone();
+        conn.call(
+            "session/load",
+            json!({ "sessionId": id, "cwd": cwd, "mcpServers": [] }),
+            Box::new(move |result| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                match parse::<LoadSessionResponse>(result) {
+                    Ok(loaded) => {
+                        let options = map::options(
+                            &loaded.config_options.unwrap_or_default(),
+                            loaded.modes.as_ref(),
+                        );
+                        shared.started(chat, id.clone(), options, true);
+                        let shared = Arc::downgrade(&shared);
+                        retry.call(
+                            "session/prompt",
+                            json!({ "sessionId": id, "prompt": prompt }),
+                            Box::new(move |result| {
+                                if let Some(shared) = shared.upgrade() {
+                                    shared.finish(chat, result);
+                                }
+                            }),
+                        );
+                    }
+                    Err(why) => shared.failed(chat, lost_session(&why)),
+                }
+            }),
+        );
     }
 
     fn incoming(self: &Arc<Self>, agent: &str, msg: Incoming) {
@@ -749,6 +817,10 @@ fn told(context: Option<String>, text: &str) -> String {
         ),
         _ => text.to_owned(),
     }
+}
+
+fn lost_session(why: &str) -> String {
+    format!("the agent lost this chat's session ({why}); send again to start a new one")
 }
 
 fn parse<T: DeserializeOwned>(result: Result<Value, Error>) -> Result<T, String> {
