@@ -91,6 +91,10 @@ impl Agents {
         self.chats.remove_image(id, path).ok();
     }
 
+    pub fn log(&self, agent: &str) -> PathBuf {
+        self.hub.log(agent)
+    }
+
     pub fn agent_name(&self, id: &str) -> String {
         self.hub
             .spec(id)

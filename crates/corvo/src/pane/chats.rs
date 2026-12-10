@@ -35,6 +35,7 @@ use crate::pane::dock::{Project, clock, one_line, relative as from_project};
 
 pub enum Event {
     Type(PathBuf, String),
+    Open(PathBuf),
 }
 
 const OUTPUT: usize = 60;
@@ -868,9 +869,21 @@ impl ChatWindow {
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(Icon::new(glyph).size(px(12.)).text_color(tint))
-                                .child(format!("{} · {}", reply.summary(), clock(reply.secs())))
+                                .child(div().min_w_0().child(format!(
+                                    "{} · {}",
+                                    reply.summary(),
+                                    clock(reply.secs())
+                                )))
                                 .when(said, |foot| {
                                     foot.child(self.copy_button(chat.id(), ix, view))
+                                })
+                                .when(matches!(end, End::Failed(_)), |foot| {
+                                    foot.child(log_button(
+                                        agents.log(reply.agent()),
+                                        chat.id(),
+                                        ix,
+                                        view,
+                                    ))
                                 })
                                 .into_any_element(),
                         )
@@ -1611,6 +1624,20 @@ fn expand(path: PathBuf, window: &mut Window, cx: &mut App) {
             ),
         )
     });
+}
+
+fn log_button(log: PathBuf, chat: u64, ix: usize, view: &WeakEntity<ChatWindow>) -> Button {
+    let view = view.clone();
+    Button::new(ElementId::Name(format!("log-{chat}-{ix}").into()))
+        .ghost()
+        .xsmall()
+        .icon(Glyph::FileText)
+        .label("Log")
+        .tooltip("Open what the agent printed")
+        .on_click(move |_, _, cx| {
+            view.update(cx, |_, cx| cx.emit(Event::Open(log.clone())))
+                .ok();
+        })
 }
 
 fn said(agents: &Entity<Agents>, chat: u64, ix: usize, cx: &App) -> Option<String> {
