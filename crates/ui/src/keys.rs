@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use corvo_domain::keymap::{Binding, Command, Keymap, Scope};
 use gpui_kit::base::actions::Confirm;
-use gpui_kit::component::input::{GoToDefinition, Redo, ShowCompletions, Undo};
+use gpui_kit::component::input::{GoToDefinition, Paste, Redo, ShowCompletions, Undo};
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, actions};
 
 actions!(
@@ -64,6 +64,7 @@ pub fn bind(keymap: &Keymap, cx: &mut App) {
         Confirm { secondary: true },
         Some("Command"),
     ));
+    bindings.push(KeyBinding::new("shift-insert", Paste, Some("Input")));
     cx.bind_keys(bindings);
 }
 
