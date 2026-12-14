@@ -12,6 +12,7 @@ pub struct Node {
     path: PathBuf,
     name: String,
     kind: Kind,
+    ignored: bool,
 }
 
 impl Node {
@@ -21,7 +22,12 @@ impl Node {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self { path, name, kind }
+        Self {
+            path,
+            name,
+            kind,
+            ignored: false,
+        }
     }
 
     pub fn dir(path: impl Into<PathBuf>) -> Self {
@@ -46,6 +52,15 @@ impl Node {
 
     pub fn is_dir(&self) -> bool {
         self.kind == Kind::Dir
+    }
+
+    pub fn ignored(mut self, ignored: bool) -> Self {
+        self.ignored = ignored;
+        self
+    }
+
+    pub fn is_ignored(&self) -> bool {
+        self.ignored
     }
 }
 

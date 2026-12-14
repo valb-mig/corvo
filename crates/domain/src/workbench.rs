@@ -83,7 +83,7 @@ impl Workbench {
         };
         if !self.trees.contains_key(root) {
             let mut tree = Tree::new(root);
-            tree.fill(root, self.fs.list(root)?);
+            tree.fill(root, self.fs.all(root)?);
             tree.open(root);
             self.trees.insert(root.to_path_buf(), tree);
         }
@@ -377,7 +377,7 @@ impl Workbench {
                 if !tree.is_loaded(dir) {
                     continue;
                 }
-                match self.fs.list(dir) {
+                match self.fs.all(dir) {
                     Ok(nodes) => tree.fill(dir, nodes),
                     Err(_) => tree.close(dir),
                 }
@@ -561,7 +561,7 @@ impl Workbench {
             return Ok(());
         };
         if !tree.is_loaded(dir) {
-            tree.fill(dir, self.fs.list(dir)?);
+            tree.fill(dir, self.fs.all(dir)?);
         }
         Ok(())
     }

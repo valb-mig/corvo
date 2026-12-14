@@ -47,10 +47,16 @@ fn walk(root: &Path) -> WalkBuilder {
 }
 
 impl Fs for LocalFs {
-    // The folder's entries but .git and what git ignores. The rules of git are kept between
+    fn list(&self, dir: &Path) -> io::Result<Vec<Node>> {
+        let mut nodes = self.all(dir)?;
+        nodes.retain(|node| !node.is_ignored());
+        Ok(nodes)
+    }
+
+    // The folder's entries but .git, what git ignores marked. The rules of git are kept between
     // listings (see ignored), so a folder costs its own entries, not a reading of every rule file
     // above it.
-    fn list(&self, dir: &Path) -> io::Result<Vec<Node>> {
+    fn all(&self, dir: &Path) -> io::Result<Vec<Node>> {
         let rules = ignored::rules(dir);
         let mut nodes = Vec::new();
         for entry in std::fs::read_dir(dir)? {
@@ -60,16 +66,15 @@ impl Fs for LocalFs {
             }
             let kind = entry.file_type()?;
             let path = entry.path();
-            if rules.ignores(&path, kind.is_dir()) {
-                continue;
-            }
+            let ignored = rules.ignores(&path, kind.is_dir());
             // A link to a folder shows as a folder.
             let dir = kind.is_dir() || (kind.is_symlink() && path.is_dir());
-            nodes.push(if dir {
+            let node = if dir {
                 Node::dir(path)
             } else {
                 Node::file(path)
-            });
+            };
+            nodes.push(node.ignored(ignored));
         }
         Ok(nodes)
     }
