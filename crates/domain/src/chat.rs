@@ -14,6 +14,7 @@ pub struct Chat {
     session: Option<String>,
     draft: Draft,
     queued: Vec<Message>,
+    parent: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -180,6 +181,7 @@ impl Chat {
             session: None,
             draft: Draft::default(),
             queued: Vec::new(),
+            parent: None,
         }
     }
 
@@ -207,11 +209,21 @@ impl Chat {
             session,
             draft: Draft::default(),
             queued: Vec::new(),
+            parent: None,
         }
+    }
+
+    pub fn under(mut self, parent: Option<u64>) -> Self {
+        self.parent = parent;
+        self
     }
 
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    pub fn parent(&self) -> Option<u64> {
+        self.parent
     }
 
     pub fn draft(&self) -> &Draft {
@@ -270,6 +282,10 @@ impl Chat {
 
     pub fn is_archived(&self) -> bool {
         self.archived
+    }
+
+    pub fn is_side(&self) -> bool {
+        self.parent.is_some()
     }
 
     pub fn created(&self) -> u64 {

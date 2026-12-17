@@ -19,6 +19,8 @@ struct File {
     updated: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<u64>,
     entries: Vec<Kept>,
 }
 
@@ -100,6 +102,7 @@ impl From<&Chat> for File {
             created: chat.created(),
             updated: chat.updated(),
             session: chat.session().map(str::to_owned),
+            parent: chat.parent(),
             entries: chat.entries().iter().map(Kept::from).collect(),
         }
     }
@@ -118,6 +121,7 @@ impl From<File> for Chat {
             file.entries.into_iter().map(Entry::from).collect(),
             file.session,
         )
+        .under(file.parent)
     }
 }
 

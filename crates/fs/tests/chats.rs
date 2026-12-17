@@ -54,6 +54,16 @@ fn saves_and_loads_back_per_workspace() {
 }
 
 #[test]
+fn a_side_question_loads_back_under_its_chat() {
+    let store = JsonChats::new(scratch("side"));
+    let mut side = Chat::new(4, "claude", "/p", 120).under(Some(3));
+    side.ask("e o ctrl+b?", 121);
+    store.save(SPACE, &side).unwrap();
+
+    assert_eq!(store.load(SPACE).unwrap()[0].parent(), Some(3));
+}
+
+#[test]
 fn a_waiting_question_is_not_kept() {
     let store = JsonChats::new(scratch("ask"));
     let mut chat = Chat::new(1, "claude", "/p", 100);
