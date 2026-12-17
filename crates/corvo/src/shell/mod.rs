@@ -31,6 +31,7 @@ use crate::pane::hidden::Hidden;
 use crate::pane::missing::Missing;
 use crate::pane::overview::Overview;
 use crate::pane::scripts::Scripts;
+use crate::pane::sides::Sides;
 use crate::pane::stack::Stack;
 use crate::pane::terminals::Terminals;
 use crate::repos::Repos;
@@ -70,6 +71,7 @@ pub struct Shell {
     lacking: bool,
     agents: Entity<Agents>,
     dock: Entity<Dock>,
+    sides: Entity<Sides>,
     chats: Entity<ChatWindow>,
     repos: Entity<Repos>,
     git: Entity<GitWindow>,
@@ -130,6 +132,7 @@ impl Shell {
         let chats = cx.new(|cx| ChatWindow::new(agents.clone(), project.clone(), name.into(), cx));
         let dock =
             cx.new(|cx| Dock::new(agents.clone(), project.clone(), chats.clone(), window, cx));
+        let sides = cx.new(|cx| Sides::new(agents.clone(), cx));
         let terminals = cx.new(|cx| Terminals::new(project, cx));
         let scripts = cx.new(|_| Scripts::default());
         let palette = cx.new(|cx| CommandState::new(window, cx));
@@ -161,6 +164,7 @@ impl Shell {
         let subs = vec![
             cx.subscribe_in(&agents, window, Self::on_agents),
             cx.subscribe_in(&dock, window, Self::on_dock),
+            cx.subscribe_in(&sides, window, Self::on_sides),
             cx.subscribe_in(&files, window, Self::on_files),
             cx.subscribe_in(&finds, window, Self::on_finds),
             cx.subscribe_in(&code, window, Self::on_code),
@@ -246,6 +250,7 @@ impl Shell {
             lacking: false,
             agents,
             dock,
+            sides,
             chats,
             repos,
             git,

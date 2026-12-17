@@ -6,7 +6,7 @@ use corvo_agent::{Event, Hub, Patch};
 
 use crate::attach::Attached;
 use corvo_domain::port::OptionStore;
-use corvo_domain::{Chat, Chats, Draft, End, Message, Options, Reply};
+use corvo_domain::{Chat, Chats, Command, Draft, End, Message, Options, Reply};
 use gpui_kit::{Context, EventEmitter};
 
 pub enum Note {
@@ -20,6 +20,7 @@ pub struct Agents {
     chats: Chats,
     options: HashMap<u64, Options>,
     known: HashMap<String, Options>,
+    commands: HashMap<String, Vec<Command>>,
     store: Box<dyn OptionStore>,
     pending: HashMap<u64, Vec<(String, String)>>,
     opening: HashSet<u64>,
@@ -48,6 +49,7 @@ impl Agents {
             chats,
             options: HashMap::new(),
             known: store.load().unwrap_or_default(),
+            commands: HashMap::new(),
             store,
             pending: HashMap::new(),
             opening: HashSet::new(),
@@ -106,6 +108,10 @@ impl Agents {
             .active_id()
             .and_then(|id| self.options.get(&id))
             .or_else(|| self.known.get(self.agent()))
+    }
+
+    pub fn commands(&self) -> &[Command] {
+        self.commands.get(self.agent()).map_or(&[], Vec::as_slice)
     }
 
     pub fn warm(&self, project: &Path) {
@@ -184,6 +190,40 @@ impl Agents {
             return true;
         }
         self.deliver(id, message, cx);
+        true
+    }
+
+    pub fn ask_aside(
+        &mut self,
+        text: &str,
+        images: &[Attached],
+        project: &Path,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let text = text.trim();
+        if text.is_empty() && images.is_empty() {
+            return false;
+        }
+        let parent = self
+            .chats
+            .active()
+            .map(|chat| chat.parent().unwrap_or(chat.id()))
+            .filter(|id| self.chats.get(*id).is_some_and(|chat| chat.turns() > 0));
+        let Some(side) = parent.and_then(|parent| self.chats.aside(parent, now())) else {
+            return self.send(text, images, project, cx);
+        };
+        let Some(kept) = self.keep_images(side, images, cx) else {
+            return false;
+        };
+        if let Some(chat) = parent.and_then(|parent| self.chats.get(parent))
+            && self.hub.available(chat.agent())
+        {
+            let context = Some(chat.transcript());
+            self.hub
+                .aside(side, chat.agent(), chat.project(), chat.session(), context);
+            self.opening.insert(side);
+        }
+        self.deliver(side, Message::new(text, kept), cx);
         true
     }
 
@@ -500,6 +540,11 @@ impl Agents {
                     self.after_reply(chat, went_on, cx);
                 } else if let End::Failed(why) = end {
                     cx.emit(Note::Notice(why));
+                }
+            }
+            Event::Commands { chat, commands } => {
+                if let Some(kept) = self.chats.get(chat) {
+                    self.commands.insert(kept.agent().to_owned(), commands);
                 }
             }
             Event::Missing { agent, hint } => cx.emit(Note::Missing { agent, hint }),

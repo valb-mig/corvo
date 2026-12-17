@@ -32,6 +32,7 @@ use gpui_kit::{
 
 use crate::agents::{Agents, now};
 use crate::pane::dock::{Project, clock, one_line, relative as from_project};
+use crate::pane::{commands, sides};
 
 pub enum Event {
     Type(PathBuf, String),
@@ -330,28 +331,33 @@ impl ChatWindow {
             ("Earlier", Vec::new()),
         ];
         let mut archived = Vec::new();
-        for chat in chats.list() {
-            if chat.is_archived() {
-                archived.push(chat);
-            } else if chat.updated() >= today {
-                groups[0].1.push(chat);
-            } else if chat.updated() >= today.saturating_sub(86_400) {
-                groups[1].1.push(chat);
-            } else {
-                groups[2].1.push(chat);
+        let all: Vec<&Chat> = chats.list().collect();
+        let ids: HashSet<u64> = all.iter().map(|chat| chat.id()).collect();
+        let mut sides: HashMap<u64, Vec<&Chat>> = HashMap::new();
+        for chat in all {
+            match chat.parent().filter(|parent| ids.contains(parent)) {
+                Some(parent) => sides.entry(parent).or_default().push(chat),
+                None if chat.is_archived() => archived.push(chat),
+                None if chat.updated() >= today => groups[0].1.push(chat),
+                None if chat.updated() >= today.saturating_sub(86_400) => groups[1].1.push(chat),
+                None => groups[2].1.push(chat),
             }
         }
 
         let view = cx.entity().downgrade();
+        let family = |chat: &Chat| {
+            let nested = sides.get(&chat.id()).into_iter().flatten();
+            std::iter::once(self.row(chat, false, active, now, &view, cx))
+                .chain(nested.map(|side| self.row(side, true, active, now, &view, cx)))
+                .collect::<Vec<_>>()
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         for (name, items) in groups {
             if items.is_empty() {
                 continue;
             }
             rows.push(group(name, cx).into_any_element());
-            for chat in items {
-                rows.push(self.row(chat, active, now, &view, cx));
-            }
+            rows.extend(items.into_iter().flat_map(family));
         }
         if !archived.is_empty() {
             let open = self.archived;
@@ -388,9 +394,7 @@ impl ChatWindow {
                     .into_any_element(),
             );
             if open {
-                for chat in archived {
-                    rows.push(self.row(chat, active, now, &view, cx));
-                }
+                rows.extend(archived.into_iter().flat_map(family));
             }
         }
 
@@ -410,6 +414,7 @@ impl ChatWindow {
     fn row(
         &self,
         chat: &Chat,
+        nested: bool,
         active: Option<u64>,
         now: u64,
         view: &WeakEntity<Self>,
@@ -484,7 +489,10 @@ impl ChatWindow {
                 .min_w_0()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(folder(chat.project()))
+                .child(match nested {
+                    true => commands::pill(cx).into_any_element(),
+                    false => folder(chat.project()).into_any_element(),
+                })
                 .child("·")
                 .child(div().flex_1().min_w_0().child(status(chat, cx)))
                 .into_any_element()
@@ -547,6 +555,7 @@ impl ChatWindow {
             .cursor_pointer()
             .hover(|row| row.bg(theme.muted))
             .when(on, |row| row.bg(theme.secondary))
+            .when(nested, |row| row.ml(px(16.)).py(px(6.)))
             .on_click(move |_, _, cx| {
                 pick.update(cx, |this, cx| this.pick(id, cx)).ok();
             })
@@ -558,7 +567,15 @@ impl ChatWindow {
                 h_flex()
                     .gap_2()
                     .min_w_0()
-                    .child(AgentLogo::new(chat.agent().to_owned()).size(px(18.)))
+                    .child(match nested {
+                        true => Icon::new(Glyph::CornerDownRight)
+                            .size(px(14.))
+                            .text_color(theme.muted_foreground)
+                            .into_any_element(),
+                        false => AgentLogo::new(chat.agent().to_owned())
+                            .size(px(18.))
+                            .into_any_element(),
+                    })
                     .child(div().flex_1().min_w_0().child(title))
                     .child(
                         div()
@@ -608,6 +625,7 @@ impl ChatWindow {
         });
         let title = chat.map_or_else(|| "New chat".to_owned(), |chat| chat.title().to_owned());
         let place = chat.map_or_else(|| (self.project)(cx), |chat| chat.project().to_path_buf());
+        let parent = chat.and_then(|chat| sides::origin(chat, agents.chats()));
 
         let body: AnyElement = match chat.filter(|chat| chat.turns() > 0) {
             Some(_) => list(
@@ -653,14 +671,23 @@ impl ChatWindow {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(AgentLogo::new(agent))
+                    .children(parent.is_some().then(|| commands::pill(cx)))
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(title),
                     )
-                    .child(
-                        div()
+                    .child(match parent {
+                        Some((parent, on)) => Button::new("parent")
+                            .ghost()
+                            .xsmall()
+                            .icon(Glyph::CornerDownLeft)
+                            .label(on)
+                            .tooltip("Back to the main chat")
+                            .on_click(cx.listener(move |this, _, _, cx| this.pick(parent, cx)))
+                            .into_any_element(),
+                        None => div()
                             .flex_shrink_0()
                             .px_1p5()
                             .py_0p5()
@@ -668,8 +695,9 @@ impl ChatWindow {
                             .bg(theme.muted)
                             .text_xs()
                             .text_color(theme.foreground)
-                            .child(folder(&place)),
-                    )
+                            .child(folder(&place))
+                            .into_any_element(),
+                    })
                     .child(
                         div()
                             .flex_shrink_0()
@@ -787,7 +815,12 @@ impl ChatWindow {
             }
             None => column
                 .pb(px(168.))
-                .children(self.waiting(chat, cx).map(|row| div().pt_5().child(row))),
+                .children(self.waiting(chat, cx).map(|row| div().pt_5().child(row)))
+                .children(
+                    chat.parent()
+                        .filter(|_| !chat.is_working())
+                        .map(|parent| div().pt_5().child(side_note(parent, &view, cx))),
+                ),
         };
         div().w_full().child(column).into_any_element()
     }
@@ -1888,6 +1921,38 @@ fn command_marks(command: &str) -> Vec<(Range<usize>, Mark)> {
         }
     }
     marks
+}
+
+fn side_note(parent: u64, view: &WeakEntity<ChatWindow>, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let view = view.clone();
+    h_flex()
+        .gap_3()
+        .px_3()
+        .py(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .text_size(px(13.))
+        .text_color(theme.muted_foreground)
+        .child(
+            Icon::new(Glyph::MessageSquareReply)
+                .size(px(14.))
+                .text_color(theme.blue),
+        )
+        .child(div().flex_1().min_w_0().child(
+            "Side questions see the main chat as it was when you asked. They don't change files, and nothing here goes into the main chat.",
+        ))
+        .child(
+            Button::new("main-chat")
+                .outline()
+                .xsmall()
+                .icon(Glyph::MessageSquare)
+                .label("Main chat")
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| this.pick(parent, cx)).ok();
+                }),
+        )
 }
 
 #[cfg(test)]

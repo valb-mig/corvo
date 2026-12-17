@@ -6,11 +6,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use agent_client_protocol_schema::v1::{
-    Error, ErrorCode, InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
-    RequestPermissionRequest, SessionNotification, SessionUpdate, SetSessionConfigOptionResponse,
+    AgentCapabilities, Error, ErrorCode, ForkSessionResponse, InitializeResponse,
+    LoadSessionResponse, NewSessionResponse, PromptResponse, RequestPermissionRequest,
+    SessionNotification, SessionUpdate, SetSessionConfigOptionResponse,
 };
 use base64::Engine as _;
-use corvo_domain::{AgentSpec, Ask, End, Message, Options, image_mime};
+use corvo_domain::{AgentSpec, Ask, Command, End, Message, Options, image_mime};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -60,6 +61,10 @@ pub enum Event {
     Idle {
         chat: u64,
     },
+    Commands {
+        chat: u64,
+        commands: Vec<Command>,
+    },
     Missing {
         agent: String,
         hint: String,
@@ -96,6 +101,7 @@ struct Running {
     conn: Arc<Conn>,
     load: Option<bool>,
     images: bool,
+    fork: bool,
     queue: Vec<Then>,
 }
 
@@ -106,6 +112,7 @@ struct Session {
     loading: bool,
     context: Option<String>,
     queued: Vec<Message>,
+    plan: bool,
 }
 
 struct Waiting {
@@ -167,38 +174,70 @@ impl Hub {
         resume: Option<&str>,
         context: Option<String>,
     ) {
-        let Some(spec) = self.spec(agent).cloned() else {
-            self.shared
-                .emit(Event::Notice(format!("unknown agent {agent}")));
+        let Some(spec) = self.begin(chat, agent, project, context, false) else {
             return;
         };
-        {
-            let mut state = lock(&self.shared.state);
-            if state
-                .sessions
-                .get(&chat)
-                .is_some_and(|session| session.agent == agent)
-            {
-                return;
-            }
-            state.sessions.insert(
-                chat,
-                Session {
-                    agent: agent.to_owned(),
-                    id: None,
-                    cwd: project.to_path_buf(),
-                    loading: false,
-                    context,
-                    queued: Vec::new(),
-                },
-            );
-        }
         let cwd = project.to_path_buf();
         let resume = resume.map(str::to_owned);
         self.shared
             .when_ready(&spec, project, move |shared, conn, load| {
                 shared.start(chat, conn, load, cwd, resume);
             });
+    }
+
+    pub fn aside(
+        &self,
+        chat: u64,
+        agent: &str,
+        project: &Path,
+        from: Option<&str>,
+        context: Option<String>,
+    ) {
+        let Some(spec) = self.begin(chat, agent, project, context, true) else {
+            return;
+        };
+        let cwd = project.to_path_buf();
+        let from = from.map(str::to_owned);
+        self.shared
+            .when_ready(&spec, project, move |shared, conn, _| {
+                shared.fork(chat, conn, cwd, from);
+            });
+    }
+
+    fn begin(
+        &self,
+        chat: u64,
+        agent: &str,
+        project: &Path,
+        context: Option<String>,
+        plan: bool,
+    ) -> Option<AgentSpec> {
+        let Some(spec) = self.spec(agent).cloned() else {
+            self.shared
+                .emit(Event::Notice(format!("unknown agent {agent}")));
+            return None;
+        };
+        let mut state = lock(&self.shared.state);
+        if state
+            .sessions
+            .get(&chat)
+            .is_some_and(|session| session.agent == agent)
+        {
+            return None;
+        }
+        state.sessions.insert(
+            chat,
+            Session {
+                agent: agent.to_owned(),
+                id: None,
+                cwd: project.to_path_buf(),
+                loading: false,
+                context,
+                queued: Vec::new(),
+                plan,
+            },
+        );
+        Some(spec)
     }
 
     pub fn prompt(&self, chat: u64, text: &str) {
@@ -263,49 +302,7 @@ impl Hub {
     }
 
     pub fn set(&self, chat: u64, option: &str, value: &str) {
-        let state = lock(&self.shared.state);
-        let Some((conn, id)) = state.sessions.get(&chat).and_then(|session| {
-            let conn = state.agents.get(&session.agent)?.conn.clone();
-            Some((conn, session.id.clone()?))
-        }) else {
-            return;
-        };
-        drop(state);
-        let shared = Arc::downgrade(&self.shared);
-        if option == MODE {
-            let current = value.to_owned();
-            conn.call(
-                "session/set_mode",
-                json!({ "sessionId": id, "modeId": value }),
-                Box::new(move |result| {
-                    let Some(shared) = shared.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(_) => shared.emit(Event::Mode { chat, current }),
-                        Err(err) => shared.emit(Event::Notice(map::why(&err))),
-                    }
-                }),
-            );
-            return;
-        }
-        conn.call(
-            "session/set_config_option",
-            json!({ "sessionId": id, "configId": option, "value": value }),
-            Box::new(move |result| {
-                let Some(shared) = shared.upgrade() else {
-                    return;
-                };
-                let parsed = parse::<SetSessionConfigOptionResponse>(result);
-                match parsed {
-                    Ok(response) => shared.emit(Event::Options {
-                        chat,
-                        options: map::options(&response.config_options, None),
-                    }),
-                    Err(err) => shared.emit(Event::Notice(err)),
-                }
-            }),
-        );
+        self.shared.set(chat, option, value, |_| {});
     }
 
     pub fn answer(&self, ask: u64, option: Option<&str>) {
@@ -391,6 +388,7 @@ impl Shared {
                 conn: conn.clone(),
                 load: None,
                 images: false,
+                fork: false,
                 queue: vec![Box::new(then)],
             },
         );
@@ -416,10 +414,7 @@ impl Shared {
                 };
                 let parsed = parse::<InitializeResponse>(result);
                 match parsed {
-                    Ok(hello) => {
-                        let can = hello.agent_capabilities;
-                        shared.ready(&agent, can.load_session, can.prompt_capabilities.image);
-                    }
+                    Ok(hello) => shared.ready(&agent, &hello.agent_capabilities),
                     Err(err) => shared.gone(&agent, Some(format!("{name}: {err}"))),
                 }
             }),
@@ -441,18 +436,19 @@ impl Shared {
         })
     }
 
-    fn ready(self: &Arc<Self>, agent: &str, load: bool, images: bool) {
+    fn ready(self: &Arc<Self>, agent: &str, can: &AgentCapabilities) {
         let mut state = lock(&self.state);
         let Some(running) = state.agents.get_mut(agent) else {
             return;
         };
-        running.load = Some(load);
-        running.images = images;
+        running.load = Some(can.load_session);
+        running.images = can.prompt_capabilities.image;
+        running.fork = can.session_capabilities.fork.is_some();
         let queue = std::mem::take(&mut running.queue);
         let conn = running.conn.clone();
         drop(state);
         for then in queue {
-            then(self, &conn, load);
+            then(self, &conn, can.load_session);
         }
     }
 
@@ -520,16 +516,133 @@ impl Shared {
         );
     }
 
+    fn set(
+        self: &Arc<Self>,
+        chat: u64,
+        option: &str,
+        value: &str,
+        then: impl FnOnce(&Arc<Shared>) + Send + 'static,
+    ) {
+        let state = lock(&self.state);
+        let Some((conn, id)) = state.sessions.get(&chat).and_then(|session| {
+            let conn = state.agents.get(&session.agent)?.conn.clone();
+            Some((conn, session.id.clone()?))
+        }) else {
+            return;
+        };
+        drop(state);
+        let shared = Arc::downgrade(self);
+        if option == MODE {
+            let current = value.to_owned();
+            conn.call(
+                "session/set_mode",
+                json!({ "sessionId": id, "modeId": value }),
+                Box::new(move |result| {
+                    let Some(shared) = shared.upgrade() else {
+                        return;
+                    };
+                    match result {
+                        Ok(_) => shared.emit(Event::Mode { chat, current }),
+                        Err(err) => shared.emit(Event::Notice(map::why(&err))),
+                    }
+                    then(&shared);
+                }),
+            );
+            return;
+        }
+        conn.call(
+            "session/set_config_option",
+            json!({ "sessionId": id, "configId": option, "value": value }),
+            Box::new(move |result| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let parsed = parse::<SetSessionConfigOptionResponse>(result);
+                match parsed {
+                    Ok(response) => shared.emit(Event::Options {
+                        chat,
+                        options: map::options(&response.config_options, None),
+                    }),
+                    Err(err) => shared.emit(Event::Notice(err)),
+                }
+                then(&shared);
+            }),
+        );
+    }
+
+    fn fork(self: &Arc<Self>, chat: u64, conn: &Arc<Conn>, project: PathBuf, from: Option<String>) {
+        let can = {
+            let state = lock(&self.state);
+            state
+                .sessions
+                .get(&chat)
+                .and_then(|session| state.agents.get(&session.agent))
+                .is_some_and(|running| running.fork)
+        };
+        let Some(from) = from.filter(|_| can) else {
+            self.start(chat, conn, false, project, None);
+            return;
+        };
+        let shared = Arc::downgrade(self);
+        let retry = conn.clone();
+        let cwd = project.clone();
+        conn.call(
+            "session/fork",
+            json!({ "sessionId": from, "cwd": project, "mcpServers": [] }),
+            Box::new(move |result| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                match parse::<ForkSessionResponse>(result) {
+                    Ok(forked) => {
+                        let options = map::options(
+                            &forked.config_options.unwrap_or_default(),
+                            forked.modes.as_ref(),
+                        );
+                        shared.started(chat, forked.session_id.0.to_string(), options, true);
+                    }
+                    Err(_) => shared.start(chat, &retry, false, cwd, None),
+                }
+            }),
+        );
+    }
+
     fn started(self: &Arc<Self>, chat: u64, id: String, options: Options, loaded: bool) {
         let mut state = lock(&self.state);
         let Some(session) = state.sessions.get_mut(&chat) else {
             return;
         };
         session.id = Some(id.clone());
-        session.loading = false;
         if loaded {
             session.context = None;
         }
+        let plan = std::mem::take(&mut session.plan)
+            .then(|| map::plan(&options))
+            .flatten();
+        session.loading = plan.is_some();
+        drop(state);
+        self.emit(Event::Ready {
+            chat,
+            session: id,
+            options,
+        });
+        match plan {
+            Some(option) => self.set(chat, &option, map::PLAN, move |shared| {
+                shared.flush(chat);
+            }),
+            None => self.flush(chat),
+        }
+    }
+
+    fn flush(self: &Arc<Self>, chat: u64) {
+        let mut state = lock(&self.state);
+        let Some(session) = state.sessions.get_mut(&chat) else {
+            return;
+        };
+        session.loading = false;
+        let Some(id) = session.id.clone() else {
+            return;
+        };
         let queued = std::mem::take(&mut session.queued);
         let mut context = session.context.take();
         let agent = session.agent.clone();
@@ -538,11 +651,6 @@ impl Shared {
             .get(&agent)
             .map(|running| (running.conn.clone(), running.images));
         drop(state);
-        self.emit(Event::Ready {
-            chat,
-            session: id.clone(),
-            options,
-        });
         let Some((conn, images)) = running else {
             return;
         };
@@ -753,6 +861,10 @@ impl Shared {
                 options: map::options(&update.config_options, None),
             },
             SessionUpdate::UsageUpdate(usage) if usage.cost.is_some() => Event::Idle { chat },
+            SessionUpdate::AvailableCommandsUpdate(update) => Event::Commands {
+                chat,
+                commands: map::commands(&update.available_commands),
+            },
             _ => return,
         };
         self.emit(event);

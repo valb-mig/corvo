@@ -1,12 +1,14 @@
 use agent_client_protocol_schema::v1::{
-    ContentBlock, Error, Meta, PermissionOption, PermissionOptionKind, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState,
-    StopReason, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdateFields, ToolKind,
+    AvailableCommand, AvailableCommandInput, ContentBlock, Error, Meta, PermissionOption,
+    PermissionOptionKind, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelectOptions, SessionModeState, StopReason, ToolCall, ToolCallContent,
+    ToolCallStatus, ToolCallUpdateFields, ToolKind,
 };
-use corvo_domain::{Answer, Choice, Diff, End, Options, Pick, Status, Step, StepKind};
+use corvo_domain::{Answer, Choice, Command, Diff, End, Options, Pick, Status, Step, StepKind};
 use serde_json::Value;
 
 pub const MODE: &str = "\u{0}mode";
+pub const PLAN: &str = "plan";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Patch {
@@ -248,6 +250,26 @@ pub fn options(config: &[SessionConfigOption], modes: Option<&SessionModeState>)
         });
     }
     options
+}
+
+pub fn plan(options: &Options) -> Option<String> {
+    let mode = options.mode.as_ref()?;
+    (mode.current != PLAN && mode.values.iter().any(|pick| pick.id == PLAN))
+        .then(|| mode.id.clone())
+}
+
+pub fn commands(available: &[AvailableCommand]) -> Vec<Command> {
+    available
+        .iter()
+        .map(|command| Command {
+            name: command.name.clone(),
+            description: command.description.clone(),
+            hint: match &command.input {
+                Some(AvailableCommandInput::Unstructured(input)) => Some(input.hint.clone()),
+                _ => None,
+            },
+        })
+        .collect()
 }
 
 pub fn answers(options: &[PermissionOption]) -> Vec<Answer> {

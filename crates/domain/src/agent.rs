@@ -116,6 +116,13 @@ pub struct Pick {
     pub description: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub description: String,
+    pub hint: Option<String>,
+}
+
 impl Choice {
     pub fn current(&self) -> Option<&Pick> {
         self.values.iter().find(|pick| pick.id == self.current)
