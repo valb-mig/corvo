@@ -13,6 +13,7 @@ pub mod graph;
 pub mod keys;
 pub mod language_icon;
 pub mod layout;
+pub mod legend;
 pub mod list;
 pub mod motion;
 pub mod notice;
