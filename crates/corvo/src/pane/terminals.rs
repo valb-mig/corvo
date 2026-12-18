@@ -27,12 +27,10 @@ use crate::debug;
 use crate::pane::dock::Project;
 use crate::pane::screen::{self, Inset, Layout};
 
-// The keys the terminal takes before the window does: Tab would move the focus, ctrl-c copy.
 actions!(terminal, [SendTab, SendBackTab, Interrupt, Paste]);
 
 const CONTEXT: &str = "Terminal";
 
-// Room left under the screen for the agent bar, which floats over the foot of every window.
 const AGENT_BAR: f32 = 88.;
 
 pub fn init(cx: &mut App) {
@@ -48,7 +46,6 @@ pub fn init(cx: &mut App) {
 struct Tab {
     id: u64,
     name: String,
-    // What the program in it calls it, when it does.
     title: Option<String>,
     session: Arc<Terminal>,
     _events: Task<()>,
@@ -70,9 +67,7 @@ pub struct Terminals {
     focus: FocusHandle,
     layout: Rc<Slot<Layout>>,
     renaming: Option<(u64, Entity<field::State>, Subscription)>,
-    // A drag picking text is under way.
     selecting: bool,
-    // What the wheel turned short of a line.
     wheel: f32,
     debug: Option<Run>,
 }
@@ -102,7 +97,6 @@ impl Terminals {
         self.panel.then_some(drawer::WIDTH)
     }
 
-    // Opens the list of terminals, or closes it; tells whether it is open now.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) -> bool {
         self.panel = !self.panel;
         if !self.panel {
@@ -112,7 +106,6 @@ impl Terminals {
         self.panel
     }
 
-    // How many terminals there are, for the window's bar.
     pub fn subtitle(&self) -> String {
         match self.tabs.len() {
             0 => "No terminal".to_owned(),
@@ -218,7 +211,6 @@ impl Terminals {
         cx.notify();
     }
 
-    // Opened with none, a terminal starts in the project in front.
     pub fn ensure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             self.open(None, None, window, cx);
@@ -230,14 +222,11 @@ impl Terminals {
         self.focus(window, cx);
     }
 
-    // A terminal of its own in a folder, as a folder's card on the home asks.
     pub fn open_in(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.open(Some(dir.to_path_buf()), None, window, cx);
         self.focus(window, cx);
     }
 
-    // Runs a script in a terminal of its own, named after it, in the project it belongs to. One
-    // that needs arguments is left typed for the dev to finish.
     pub fn run(
         &mut self,
         script: &Script,
@@ -252,8 +241,6 @@ impl Terminals {
         self.focus(window, cx);
     }
 
-    // Runs a command line in a terminal of its own, under the name given, in the project in
-    // front: the dev sees it work, and answers what it asks, as a password.
     pub fn exec(&mut self, name: &str, line: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(session) = self.open(None, Some(name.to_owned()), window, cx) {
             session.type_line(line, true);
@@ -344,7 +331,6 @@ impl Terminals {
         Ok((Arc::new(session), task))
     }
 
-    // The size the screen was last painted at, for a new terminal to start at.
     fn size(&self) -> Size {
         self.tabs
             .iter()
@@ -353,7 +339,6 @@ impl Terminals {
             .unwrap_or_else(|| Size::new(80, 24))
     }
 
-    // A name no other terminal has: `zsh`, then `zsh 2`.
     fn unique(&self, name: String) -> String {
         let taken = |candidate: &str| self.tabs.iter().any(|tab| tab.name == candidate);
         if !taken(&name) {
@@ -439,7 +424,6 @@ impl Terminals {
         cx.notify();
     }
 
-    // The name typed in goes to the terminal; a blank one leaves it as it was.
     fn renamed(&mut self, cx: &mut Context<Self>) {
         let Some((id, state, _)) = self.renaming.take() else {
             return;
@@ -501,8 +485,6 @@ impl Terminals {
         }
     }
 
-    // A press puts the keys in the terminal and starts picking text: a cell at a time, a word on
-    // a double click, whole lines on a triple one.
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus(window, cx);
         let (Some(session), Some((row, col, half))) =
@@ -532,8 +514,6 @@ impl Terminals {
         }
     }
 
-    // What was picked is copied as the mouse lets go; a click that picked nothing lets go of
-    // what was picked before.
     fn release(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.selecting) {
             return;
@@ -551,8 +531,6 @@ impl Terminals {
         cx.notify();
     }
 
-    // The wheel goes through what scrolled off the top; on the screen of a full screen program,
-    // which has none, it sends the arrows when the program asks for them.
     fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.session() else {
             return;
@@ -746,7 +724,6 @@ impl Terminals {
     }
 }
 
-// What runs in a terminal, or the folder it is in.
 fn detail(tab: &Tab, running: Option<String>) -> String {
     if let Some(program) = running {
         return format!("Running {program}");
@@ -763,7 +740,6 @@ fn detail(tab: &Tab, running: Option<String>) -> String {
     }
 }
 
-// The name of the dev's shell, as a terminal is called when it runs nothing else.
 fn shell() -> String {
     std::env::var("SHELL")
         .ok()

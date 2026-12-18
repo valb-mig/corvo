@@ -1,7 +1,3 @@
-// What a branch has that a base lacks, as a pull request would show it, shared by the branches
-// and the worktrees: the commits since they parted, the files changed since then and their
-// patch, and whether merging it would stop on conflicts.
-
 use std::path::PathBuf;
 
 use corvo_domain::{Comparison, totals};
@@ -26,7 +22,6 @@ enum Shown {
 pub struct Compare {
     ctx: Ctx,
     root: Option<PathBuf>,
-    // The revisions set against each other.
     pair: Option<(String, String)>,
     comparison: Option<Comparison>,
     trouble: Option<String>,
@@ -55,8 +50,6 @@ impl Compare {
         }
     }
 
-    // Sets `head` against `base`, read again even when they are the same, as either may have
-    // moved.
     pub fn set(&mut self, root: PathBuf, base: String, head: String, cx: &mut Context<Self>) {
         let pair = (base.clone(), head.clone());
         if self.pair.as_ref() != Some(&pair) || self.root.as_ref() != Some(&root) {
@@ -112,7 +105,6 @@ impl Compare {
         cx.notify();
     }
 
-    // The line under the owner's header: how much there is, and whether it merges clean.
     pub fn summary(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let Some(c) = &self.comparison else {

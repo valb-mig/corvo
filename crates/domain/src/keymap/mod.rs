@@ -20,7 +20,6 @@ impl Keymap {
         &self.bindings
     }
 
-    // The keys that run a command, as written in the keymap: the first binding of it.
     pub fn chord_of(&self, command: Command) -> Option<&str> {
         self.bindings
             .iter()
@@ -50,8 +49,6 @@ impl Default for Keymap {
             Binding::new("ctrl-shift-f", Command::FindInFiles, Scope::Global),
             Binding::new("ctrl-k", Command::OpenPalette, Scope::Global),
             Binding::new("ctrl-shift-p", Command::OpenCommands, Scope::Global),
-            // Shift takes = to + and - to _, and a keystroke keeps shift only for letters: these
-            // are ctrl-shift-plus and ctrl-shift-minus, of the row of digits and of the keypad.
             Binding::new("ctrl-+", Command::GrowCode, Scope::Global),
             Binding::new("ctrl-_", Command::ShrinkCode, Scope::Global),
             Binding::new("ctrl-shift-add", Command::GrowCode, Scope::Global),
@@ -81,8 +78,6 @@ impl Default for Keymap {
     }
 }
 
-// Keys as the dev reads them: `ctrl-shift-e` is Ctrl+Shift+E, `alt-up` is Alt+Up, and a chord of
-// two strokes keeps the space between them.
 pub fn shown(chord: &str) -> String {
     chord
         .split(' ')

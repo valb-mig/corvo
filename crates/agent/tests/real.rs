@@ -1,6 +1,3 @@
-// Talks to the real Claude Code adapter, so it needs Node, network and a Claude Code login, and
-// spends a few tokens. Run it by hand: `cargo test -p corvo-agent --test real -- --ignored`.
-
 use std::time::{Duration, Instant};
 
 use corvo_agent::{Event, Hub};
@@ -41,8 +38,6 @@ fn claude_code_answers_through_acp() {
     assert!(text.to_lowercase().contains("pong"), "said: {text}");
 }
 
-// A command left in the background ends after the turn: its terminal exits, and Claude Code goes
-// on by itself, with no prompt, until its turn is spent.
 #[test]
 #[ignore]
 fn claude_code_comes_back_when_a_command_in_the_background_ends() {
@@ -93,7 +88,6 @@ fn claude_code_comes_back_when_a_command_in_the_background_ends() {
     );
 }
 
-// What a command prints comes apart from its step, to a client that shows terminals.
 #[test]
 #[ignore]
 fn claude_code_tells_what_a_command_printed() {

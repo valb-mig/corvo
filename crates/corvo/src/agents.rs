@@ -9,32 +9,22 @@ use corvo_domain::port::OptionStore;
 use corvo_domain::{Chat, Chats, Draft, End, Message, Options, Reply};
 use gpui_kit::{Context, EventEmitter};
 
-// Something the dev should hear about, outside any chat.
 pub enum Note {
     Missing { agent: String, hint: String },
     Notice(String),
-    // What was queued in a chat comes back to be written again: its reply was stopped or failed.
     Unqueued { chat: u64, message: Message },
 }
 
-// The chats of the workspace and the agents they talk to: what the agent bar writes to and the
-// chat window shows. A chat gets its session the first time it needs the agent: to send, or to
-// show what the agent lets the dev pick.
 pub struct Agents {
     hub: Hub,
     chats: Chats,
     options: HashMap<u64, Options>,
-    // What each agent offered its last new session, shown while a chat waits for its own; the
-    // picks made meanwhile reach the session once it is there. Kept between runs, so the picker
-    // has it before the agent starts.
     known: HashMap<String, Options>,
     store: Box<dyn OptionStore>,
     pending: HashMap<u64, Vec<(String, String)>>,
     opening: HashSet<u64>,
     thinking: HashSet<u64>,
-    // Chats stopped for what is queued in them to go at once, Ctrl+Enter's.
     flushing: HashSet<u64>,
-    // The agent a new chat starts with: the last one picked.
     agent: String,
 }
 
@@ -57,7 +47,6 @@ impl Agents {
             hub,
             chats,
             options: HashMap::new(),
-            // A file that no longer reads only costs the wait for the agent.
             known: store.load().unwrap_or_default(),
             store,
             pending: HashMap::new(),
@@ -80,12 +69,10 @@ impl Agents {
         self.chats.active()
     }
 
-    // The agent the bar shows: the picked chat's, or the one a new chat starts with.
     pub fn agent(&self) -> &str {
         self.chats.active().map_or(&self.agent, Chat::agent)
     }
 
-    // What the dev was writing in a chat.
     pub fn draft(&self, id: u64) -> Option<&Draft> {
         self.chats.get(id).map(Chat::draft)
     }
@@ -96,12 +83,10 @@ impl Agents {
         }
     }
 
-    // An image attached to the draft of a chat, kept with it at once; where it is.
     pub fn keep_image(&self, id: u64, image: &Attached) -> std::io::Result<PathBuf> {
         self.chats.keep_image(id, &image.bytes, image.ext)
     }
 
-    // An image taken out of a draft.
     pub fn remove_image(&self, id: u64, path: &Path) {
         self.chats.remove_image(id, path).ok();
     }
@@ -119,7 +104,6 @@ impl Agents {
             .or_else(|| self.known.get(self.agent()))
     }
 
-    // Starts the agent a chat would talk to, before the dev asks for it.
     pub fn warm(&self, project: &Path) {
         self.hub.warm(self.agent(), project);
     }
@@ -134,7 +118,6 @@ impl Agents {
         self.thinking.contains(&chat)
     }
 
-    // A chat that some other chat than the picked one waits on the dev.
     pub fn someone_waits(&self) -> bool {
         let active = self.chats.active_id();
         self.chats
@@ -142,7 +125,6 @@ impl Agents {
             .any(|chat| Some(chat.id()) != active && chat.is_waiting())
     }
 
-    // Makes sure there is a chat picked, and that it has its session with its agent.
     pub fn open(&mut self, project: &Path, cx: &mut Context<Self>) {
         if self.chats.active().is_none_or(Chat::is_archived) {
             self.chats.create(&self.agent, project, now());
@@ -162,10 +144,6 @@ impl Agents {
         cx.notify();
     }
 
-    // What the dev wrote goes to the picked chat, or to a new one, with the images attached, kept
-    // with the chat first. While the agent works it is queued, to go once the reply ends, as in
-    // Claude Code's terminal: the agents' protocol takes no word in the middle of a reply.
-    // Whether it went or was queued.
     pub fn send(
         &mut self,
         text: &str,
@@ -177,7 +155,6 @@ impl Agents {
         if text.is_empty() && images.is_empty() {
             return false;
         }
-        // What the agent took up on its own gives way to the dev: the agent hears them in it.
         if let Some(chat) = self.chats.active_mut()
             && chat.reply_mut().is_some_and(|reply| reply.is_unasked())
         {
@@ -194,7 +171,6 @@ impl Agents {
             return false;
         };
         let message = Message::new(text, kept);
-        // Sent or queued, the draft is done with.
         self.set_draft(id, Draft::default(), cx);
         if self.chats.get(id).is_some_and(Chat::is_working) {
             if let Some(chat) = self.chats.get_mut(id) {
@@ -207,8 +183,6 @@ impl Agents {
         true
     }
 
-    // Ctrl+Enter: what was written goes at once, with what was queued before it, the reply at
-    // work stopped for it; with no reply at work, it is only sent.
     pub fn interrupt(
         &mut self,
         text: &str,
@@ -234,7 +208,6 @@ impl Agents {
         queued || waiting
     }
 
-    // The message queued last in the picked chat, taken back to be written again.
     pub fn unqueue_last(&mut self, cx: &mut Context<Self>) -> Option<Message> {
         let message = self.chats.active_mut()?.unqueue_last();
         cx.notify();
@@ -253,7 +226,6 @@ impl Agents {
         cx.notify();
     }
 
-    // The images of a message, kept with its chat; none when one could not be.
     fn keep_images(
         &mut self,
         id: u64,
@@ -262,7 +234,6 @@ impl Agents {
     ) -> Option<Vec<PathBuf>> {
         let mut kept = Vec::new();
         for image in images {
-            // An image of the draft was kept already.
             if let Some(path) = &image.kept {
                 kept.push(path.clone());
                 continue;
@@ -278,7 +249,6 @@ impl Agents {
         Some(kept)
     }
 
-    // A message goes to the agent of a chat, which is asked it.
     fn deliver(&mut self, id: u64, message: Message, cx: &mut Context<Self>) {
         let Some(chat) = self.chats.get_mut(id) else {
             return;
@@ -304,8 +274,6 @@ impl Agents {
         cx.notify();
     }
 
-    // A reply ended: what was queued goes, once it ended well or was stopped for it; stopped by
-    // the dev or failed, it comes back to be written again.
     fn after_reply(&mut self, id: u64, went_on: bool, cx: &mut Context<Self>) {
         let flush = went_on || self.flushing.remove(&id);
         let Some(message) = self.chats.get_mut(id).and_then(Chat::take_queued) else {
@@ -324,7 +292,6 @@ impl Agents {
         {
             let id = chat.id();
             self.hub.cancel(id);
-            // No reply to a prompt will close what the agent took up on its own.
             if chat.reply_mut().is_some_and(|reply| reply.is_unasked()) {
                 chat.end(End::Stopped, now());
                 self.thinking.remove(&id);
@@ -334,7 +301,6 @@ impl Agents {
         cx.notify();
     }
 
-    // Another agent for the picked chat: it goes on with the conversation so far.
     pub fn pick_agent(&mut self, agent: &str, project: &Path, cx: &mut Context<Self>) {
         if self.chats.active().is_some_and(Chat::is_working) {
             cx.emit(Note::Notice(
@@ -373,7 +339,6 @@ impl Agents {
                 self.options.insert(id, known);
             }
         }
-        // Shown right away; the agent's answer settles it.
         if let Some(options) = self.options.get_mut(&id) {
             choose(options, option, value);
         }
@@ -415,7 +380,6 @@ impl Agents {
         self.report(done, cx);
     }
 
-    // The dev answers what the agent asked; no answer cancels it.
     pub fn answer(
         &mut self,
         chat: u64,
@@ -489,7 +453,6 @@ impl Agents {
                     self.thinking.remove(&chat);
                     patch.apply(step);
                 } else if let Some(step) = kept.step_mut(&id) {
-                    // A reply already over: a command it left in the background ended.
                     patch.apply(step);
                 } else if patch.kind.is_some() {
                     self.thinking.remove(&chat);
@@ -511,7 +474,6 @@ impl Agents {
                     }
                 }
             }
-            // The end of a turn the agent took up on its own; a prompt's ends with its reply.
             Event::Idle { chat } => {
                 if let Some(kept) = self.chats.get_mut(chat)
                     && kept.reply_mut().is_some_and(|reply| reply.is_unasked())
@@ -565,7 +527,6 @@ impl Agents {
         self.chats.get_mut(chat).and_then(Chat::reply_mut)
     }
 
-    // The reply coming in; with none, the agent took something up on its own and a new one starts.
     fn live(&mut self, chat: u64) -> Option<&mut Reply> {
         let kept = self.chats.get_mut(chat)?;
         kept.resume(now());
@@ -585,7 +546,6 @@ impl Agents {
     }
 }
 
-// A value picked for one of the options shown.
 fn choose(options: &mut Options, option: &str, value: &str) {
     for choice in [&mut options.model, &mut options.effort, &mut options.mode]
         .into_iter()

@@ -296,7 +296,6 @@ impl ChatStore for Memory {
         Ok(PathBuf::from(format!("/kept/{id}/{}.{ext}", bytes.len())))
     }
 
-    // The draft goes with the chat kept, so the chats come back with theirs.
     fn save_draft(&self, workspace: Uuid, id: u64, draft: &Draft) -> io::Result<()> {
         for (ws, chat) in self.0.borrow_mut().iter_mut() {
             if *ws == workspace && chat.id() == id {

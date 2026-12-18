@@ -1,17 +1,12 @@
-// Parsers of what git prints, kept apart from running it so they can be tested on its words.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use corvo_domain::{Branch, Change, Commit, Doing, FileStat, RefName, Stash, Tag, Worktree};
 
-// The fields of a commit in `git log --format`, NUL between them and RS after each.
 pub const COMMIT: &str = "%H%x00%P%x00%an%x00%ae%x00%at%x00%D%x00%s";
 pub const END: char = '\u{1e}';
 
-// The commits of `git log --decorate=full --format=COMMIT%x1e`, with a reflog note as a last
-// field when one was asked for.
 pub fn commits(out: &str, head: Option<&str>) -> Vec<Commit> {
     out.split(END)
         .filter_map(|record| {
@@ -47,8 +42,6 @@ pub fn commits(out: &str, head: Option<&str>) -> Vec<Commit> {
         .collect()
 }
 
-// The names of `%D` under `--decorate=full`: `HEAD -> refs/heads/main, refs/remotes/origin/main,
-// tag: refs/tags/v1`. The branch checked out comes first; a detached HEAD has none.
 fn decorations(field: &str, head: Option<&str>) -> Vec<RefName> {
     let mut refs: Vec<RefName> = Vec::new();
     for part in field.split(", ").filter(|p| !p.is_empty()) {
@@ -60,7 +53,6 @@ fn decorations(field: &str, head: Option<&str>) -> Vec<RefName> {
             refs.extend(RefName::from_full(tag));
         } else if part != "HEAD" {
             match RefName::from_full(part) {
-                // Another worktree's branch, or this one's when git leaves out the arrow.
                 Some(RefName::Local(name)) if head == Some(name.as_str()) => {
                     refs.insert(0, RefName::Head(name))
                 }
@@ -72,7 +64,6 @@ fn decorations(field: &str, head: Option<&str>) -> Vec<RefName> {
     refs
 }
 
-// The files of `--numstat -z` and `--name-status -z` over the same range, together.
 pub fn files(numstat: &str, status: &str) -> Vec<FileStat> {
     let mut changes: HashMap<String, (Change, Option<String>)> = HashMap::new();
     let mut fields = status.split('\0').filter(|f| !f.is_empty());
@@ -105,7 +96,6 @@ pub fn files(numstat: &str, status: &str) -> Vec<FileStat> {
         else {
             continue;
         };
-        // A rename leaves the path empty, and its two paths follow as fields of their own.
         let path = if path.is_empty() {
             let _from = fields.next();
             match fields.next() {
@@ -130,7 +120,6 @@ pub fn files(numstat: &str, status: &str) -> Vec<FileStat> {
     files
 }
 
-// The branches and tags of `git for-each-ref --format=REFS`, one per line.
 pub const REFS: &str = "%(refname)%00%(objectname)%00%(*objectname)%00%(HEAD)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(worktreepath)%00%(creatordate:unix)%00%(contents:subject)";
 
 pub fn refs(out: &str) -> (Vec<Branch>, Vec<Branch>, Vec<Tag>) {
@@ -144,7 +133,6 @@ pub fn refs(out: &str) -> (Vec<Branch>, Vec<Branch>, Vec<Tag>) {
         match RefName::from_full(f[0]) {
             Some(RefName::Tag(name)) => tags.push(Tag {
                 name,
-                // An annotated tag points at itself; the commit it names comes peeled.
                 hash: if f[2].is_empty() { f[1] } else { f[2] }.to_owned(),
                 when,
             }),
@@ -178,7 +166,6 @@ pub fn refs(out: &str) -> (Vec<Branch>, Vec<Branch>, Vec<Tag>) {
     (local, remote, tags)
 }
 
-// `ahead 2, behind 1`, `gone`, or nothing.
 fn track(field: &str) -> (usize, usize, bool) {
     let (mut ahead, mut behind) = (0, 0);
     for part in field.split(", ") {
@@ -191,7 +178,6 @@ fn track(field: &str) -> (usize, usize, bool) {
     (ahead, behind, field == "gone")
 }
 
-// The stashes of `git stash list --format=%gd%x00%H%x00%ct%x00%gs`.
 pub fn stashes(out: &str) -> Vec<Stash> {
     out.lines()
         .filter_map(|line| {
@@ -205,8 +191,6 @@ pub fn stashes(out: &str) -> Vec<Stash> {
             let hash = f.next()?.to_owned();
             let when = f.next()?.parse().unwrap_or(0);
             let said = f.next()?;
-            // `WIP on main: 2e49ded subject` when no message was given, `On main: message`
-            // when one was.
             let (branch, message) = if let Some(rest) = said.strip_prefix("WIP on ") {
                 let branch = rest.split(':').next().unwrap_or_default();
                 (branch, said)
@@ -227,7 +211,6 @@ pub fn stashes(out: &str) -> Vec<Stash> {
         .collect()
 }
 
-// The worktrees of `git worktree list --porcelain -z`: fields, with an empty one after each.
 pub fn worktrees(out: &str) -> Vec<Worktree> {
     let mut list = Vec::new();
     let mut current: Option<Worktree> = None;
@@ -265,7 +248,6 @@ pub fn worktrees(out: &str) -> Vec<Worktree> {
     list
 }
 
-// What git left half done in a repository, read from its folder (`--absolute-git-dir`).
 pub fn doing(git_dir: &Path) -> Option<Doing> {
     let read = |name: &str| {
         fs::read_to_string(git_dir.join(name))
@@ -297,7 +279,6 @@ pub fn doing(git_dir: &Path) -> Option<Doing> {
         }
     }
     if let Some(hash) = read("MERGE_HEAD") {
-        // `Merge branch 'feat/x'`, `Merge remote-tracking branch 'origin/main'`.
         let named = read("MERGE_MSG").and_then(|msg| {
             let first = msg.lines().next()?.to_owned();
             let start = first.find('\'')? + 1;

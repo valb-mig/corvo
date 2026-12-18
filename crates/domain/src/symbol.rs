@@ -40,7 +40,6 @@ impl Symbol {
         }
     }
 
-    // The lines the whole declaration takes, from its first to its last.
     pub fn span(mut self, first: u32, last: u32) -> Self {
         self.first = first;
         self.last = last;
@@ -81,8 +80,6 @@ impl Symbol {
     }
 }
 
-// The names that lead through `symbols` to the one at `at`, which hold while lines move. A name
-// that symbols before it under the same parent share takes `~n`, n being how many of them.
 pub fn trail(symbols: &[Symbol], at: &[usize]) -> Option<Vec<String>> {
     let mut symbols = symbols;
     let mut trail = Vec::with_capacity(at.len());
@@ -94,7 +91,6 @@ pub fn trail(symbols: &[Symbol], at: &[usize]) -> Option<Vec<String>> {
     Some(trail)
 }
 
-// The indexes a trail leads to through `symbols`; none when a name is no longer there.
 pub fn find(symbols: &[Symbol], trail: &[String]) -> Option<Vec<usize>> {
     let mut symbols = symbols;
     let mut at = Vec::with_capacity(trail.len());
@@ -118,9 +114,6 @@ fn step(siblings: &[Symbol], ix: usize) -> String {
     }
 }
 
-// The outline as the file tree nests it: what a type's own impl blocks hold goes into the type,
-// after its fields, and an impl of a trait for it goes in as a child named for the trait. An
-// impl whose type is not declared alongside it stays where it is.
 pub fn gather_impls(symbols: Vec<Symbol>) -> Vec<Symbol> {
     let symbols: Vec<Symbol> = symbols
         .into_iter()
@@ -168,8 +161,6 @@ pub fn gather_impls(symbols: Vec<Symbol>) -> Vec<Symbol> {
         .collect()
 }
 
-// The indexes that lead through `symbols` to the innermost one whose lines hold `line`; a type
-// holds the lines of what was gathered into it too.
 pub fn path_to(symbols: &[Symbol], line: u32) -> Vec<usize> {
     let mut path = Vec::new();
     let mut symbols = symbols;
@@ -192,7 +183,6 @@ fn is_type(kind: Kind) -> bool {
     )
 }
 
-// A type's name without its path or generics: `crate::a::Foo<T>` is `Foo`.
 fn bare(ty: &str) -> &str {
     let ty = ty.split('<').next().unwrap_or(ty).trim();
     ty.rsplit("::").next().unwrap_or(ty)

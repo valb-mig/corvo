@@ -23,10 +23,7 @@ use crate::pane::git::Tab as GitTab;
 use super::{Shell, Side};
 
 impl Shell {
-    // The code over the home: the tabs, and the panel on their right with the file tree,
-    // the active file's outline nested under its row.
     pub(super) fn overlay(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // The tree is drawn again only when it changes, not on each key typed beside it.
         let panel = self.panel.then(|| {
             let shell = cx.entity().downgrade();
             let pick = move |side: Side| {
@@ -53,7 +50,6 @@ impl Shell {
                     pick(Side::Search),
                 ));
             let inside = match self.side {
-                // The tree is drawn again only when it changes, not on each key typed beside it.
                 Side::Files => AnyView::from(self.files.clone())
                     .cached(StyleRefinement::default().size_full())
                     .into_any_element(),
@@ -88,7 +84,6 @@ impl Shell {
         self.window("code", bar, body.into_any_element(), ask, Self::dismiss, cx)
     }
 
-    // The chat window over the home; the agent bar stays over its foot.
     pub(super) fn chat_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let subtitle = self.chats.read(cx).subtitle(cx);
         let bar = WindowBar::new(Glyph::MessageSquare, "Chat")
@@ -120,7 +115,6 @@ impl Shell {
         if let Some(tools) = tools {
             bar = bar.tool(tools);
         }
-        // Each screen but the conflicts has its list on the right.
         if let Some(tooltip) = tab.panel() {
             bar = bar.panel(
                 self.git.read(cx).aside(cx).is_some(),
@@ -194,8 +188,6 @@ impl Shell {
             .children(palette)
     }
 
-    // The branch of the project in front, and how many files changed in its repository; a
-    // click opens the git window.
     pub(super) fn git_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let repos = self.repos.read(cx);
         let repo = match self.bench.read(cx).project() {
@@ -218,9 +210,6 @@ impl Shell {
         )
     }
 
-    // The scripts of the projects linked, when some have any; a click lists them under each
-    // project, and a pick runs one in a terminal. Opened, they are read again, for what changed
-    // meanwhile.
     pub(super) fn scripts_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.scripts.read(cx).all().is_empty() {
             return None;
@@ -244,8 +233,6 @@ impl Shell {
         )
     }
 
-    // The alert of the servers the code did not find, with how many; a click lists them, each
-    // with a way to install it. Opened, they are looked for again.
     pub(super) fn missing_item(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let count = self.missing.read(cx).len();
         if count == 0 {
@@ -273,9 +260,6 @@ impl Shell {
         )
     }
 
-    // The logos of the main languages of the shown project; a click lists them all, named.
-    // What the project in front is built on: its framework, then its languages, most files
-    // first.
     pub(super) fn stack_item(
         &self,
         framework: Option<&'static str>,
@@ -298,7 +282,6 @@ impl Shell {
             });
         if let Some(framework) = framework {
             item = item.child(FrameworkIcon::new(framework).size(gpui_kit::px(14.)));
-            // With no logo for it, its name says which it is.
             if framework_icon::logo(framework).is_none() {
                 item = item.child(framework);
             }

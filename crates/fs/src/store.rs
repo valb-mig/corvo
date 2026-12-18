@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Deserialize, Serialize)]
 struct File {
     workspaces: Vec<Entry>,
-    // The workspace picked last on the list; a file from before it was kept has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<Uuid>,
 }
@@ -23,8 +22,6 @@ struct Entry {
     home: Home,
 }
 
-// A workspace from before ids were UUIDs has a number, which a newer one could take again; it
-// gets a UUID of its own when the file loads, and leaves what was kept under the number behind.
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum Id {
@@ -32,7 +29,6 @@ enum Id {
     Old(u64),
 }
 
-// How the home was left; a file from before it was kept loads as an empty one.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct Home {
@@ -65,7 +61,6 @@ struct Dived {
     trail: Vec<String>,
 }
 
-// A folder or file by its path; a symbol by its file and trail.
 #[derive(Deserialize, Serialize)]
 struct Hidden {
     path: PathBuf,
@@ -234,7 +229,6 @@ impl Store for JsonStore {
             })
             .collect();
         let last = file.last;
-        // Written down at once, so the new ids hold from now on.
         if old {
             self.save(&items, last)?;
         }
@@ -261,8 +255,6 @@ impl Store for JsonStore {
         replace(&self.path, text.as_bytes())
     }
 
-    // Under a lock on a file beside the list, which every corvo takes before reading the list to
-    // change it: the second one waits, then reads what the first saved.
     fn update(&self, change: &mut dyn FnMut(&mut Saved) -> bool) -> io::Result<Saved> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -277,8 +269,6 @@ impl Store for JsonStore {
     }
 }
 
-// Writes a file whole or not at all: to a file of its own beside it, then moved over it. The one
-// beside it is named for the process, so two corvos saving at once don't write into the same one.
 pub(crate) fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));

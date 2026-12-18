@@ -9,11 +9,6 @@ use gpui_kit::{
     Transformation, Window, div, radians,
 };
 
-// A small spinner that turns in steps, a dozen times a second. GPUI's turns smoothly, which asks
-// for every frame the display shows, the whole window drawn again each time, for as long as an
-// agent works. Every spinner shows the same turn, kept in one entity: a timer moves it on while
-// a spinner was drawn since the last step, and the windows that read it draw again then. With
-// the desktop's reduced motion on, it stands still.
 #[derive(IntoElement, Default)]
 pub struct Spinner;
 
@@ -41,7 +36,6 @@ const STEPS: u8 = 12;
 #[derive(Default)]
 struct Turn {
     step: u8,
-    // A spinner was drawn since the last step.
     drawn: bool,
     running: bool,
 }
@@ -51,7 +45,6 @@ struct Shared(Entity<Turn>);
 impl Global for Shared {}
 
 impl Turn {
-    // The step every spinner shows now. Reading it ties the window drawing to the next step.
     fn step(cx: &mut App) -> u8 {
         if cx.reduce_motion() {
             return 0;
@@ -83,8 +76,6 @@ impl Turn {
         turn.read(cx).step
     }
 
-    // A step on, when a spinner was drawn since the last; with none, the timer stops until one
-    // is drawn again.
     fn tick(&mut self, cx: &mut Context<Self>) -> bool {
         if !mem::take(&mut self.drawn) {
             self.running = false;

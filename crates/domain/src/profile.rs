@@ -6,9 +6,6 @@ use crate::port::Fs;
 use crate::server::Registry;
 use crate::{Node, Share, census, frameworks, scan, stack};
 
-// What the list of workspaces tells of a linked project, read off the main thread: whether its
-// folder is still there, its stack, the framework it is built on, and the languages it is
-// written in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     missing: bool,
@@ -19,7 +16,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    // The folder was moved or deleted.
     pub fn is_missing(&self) -> bool {
         self.missing
     }
@@ -28,29 +24,23 @@ impl Profile {
         &self.stamps
     }
 
-    // The framework that shapes the project most, none when its manifests name none.
     pub fn framework(&self) -> Option<&'static str> {
         self.frameworks.first().copied()
     }
 
-    // Most files first.
     pub fn shares(&self) -> &[Share] {
         &self.shares
     }
 
-    // How many files were counted as code.
     pub fn files(&self) -> usize {
         self.shares.iter().map(Share::files).sum()
     }
 
-    // Whether every file was counted, false for a project too big to look all over.
     pub fn is_whole(&self) -> bool {
         self.whole
     }
 }
 
-// A stack badge: the stack of the project, or of one of its folders when the project has no
-// marker of its own, as a monorepo does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     dir: Option<String>,
@@ -58,7 +48,6 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    // The folder the stack was found in, none for the project itself.
     pub fn dir(&self) -> Option<&str> {
         self.dir.as_deref()
     }
@@ -68,7 +57,6 @@ impl Stamp {
     }
 }
 
-// How many folders of a project with no marker are looked into for one.
 const FOLDERS: usize = 16;
 
 pub fn profile(fs: &dyn Fs, root: &Path, registry: &Registry) -> Profile {
@@ -119,7 +107,6 @@ fn stamps(fs: &dyn Fs, children: &[Node], registry: &Registry) -> Vec<Stamp> {
         .collect()
 }
 
-// The languages of several projects together, most files first; a tie goes by name.
 pub fn mix<'a>(profiles: impl IntoIterator<Item = &'a Profile>) -> Vec<Share> {
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
     for share in profiles.into_iter().flat_map(Profile::shares) {

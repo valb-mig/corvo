@@ -12,19 +12,15 @@ use gpui_kit::component::tooltip::Tooltip;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The width of a rail, with its border.
 pub const WIDTH: f32 = 49.;
 
-// A screen of a window, as its rail shows it: an icon, a name, a key, and what it counts.
 pub struct Stop {
     id: ElementId,
     glyph: Glyph,
     label: SharedString,
     key: Option<SharedString>,
     count: Option<usize>,
-    // A dot in its corner, in this color: something going on there.
     dot: Option<Hsla>,
-    // It wants the dev: shown in the warning's color, apart from the others.
     alarm: bool,
     on_click: Handler,
 }
@@ -69,8 +65,6 @@ impl Stop {
     }
 }
 
-// The icons down the left of a window, one per screen it holds, the one shown lit. Only icons:
-// a screen's name shows on hover, with its key.
 #[derive(IntoElement)]
 pub struct Rail {
     stops: Vec<Stop>,
@@ -172,7 +166,6 @@ impl RenderOnce for Rail {
                 .child(Icon::new(stop.glyph).size(px(18.)))
                 .children(badge)
                 .children(dot);
-            // A bar on the rail's edge marks the screen shown.
             let marker = on.then(|| {
                 div()
                     .absolute()

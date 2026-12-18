@@ -5,10 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use corvo_domain::image_mime;
 use gpui_kit::{ClipboardEntry, ClipboardItem, Image, ImageFormat, ImageSource, SharedString};
 
-// Agents turn larger images away.
 const LIMIT: usize = 10 * 1024 * 1024;
 
-// An image the dev put in the message, before it is sent: pasted, dropped or picked.
 #[derive(Clone)]
 pub struct Attached {
     pub id: u64,
@@ -16,7 +14,6 @@ pub struct Attached {
     pub ext: &'static str,
     pub bytes: Arc<Vec<u8>>,
     pub preview: ImageSource,
-    // Where it was kept for its chat, once in a draft: sending it keeps it no second time.
     pub kept: Option<PathBuf>,
 }
 
@@ -25,8 +22,6 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-// The images in what was pasted, and why any was turned away. None when the paste holds no
-// image at all, so that it goes in as text.
 pub fn pasted(item: &ClipboardItem) -> Option<(Vec<Attached>, Vec<String>)> {
     let mut images = Vec::new();
     let mut refused = Vec::new();
@@ -85,7 +80,6 @@ fn from_image(image: &Image) -> Result<Attached, String> {
     })
 }
 
-// An image from disk, read now: what is sent is what was attached.
 pub fn from_path(path: &Path) -> Result<Attached, String> {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -119,7 +113,6 @@ pub fn from_path(path: &Path) -> Result<Attached, String> {
     })
 }
 
-// An image of a draft, read back from where it was kept for its chat.
 pub fn kept(path: &Path) -> Result<Attached, String> {
     let mut image = from_path(path)?;
     image.kept = Some(path.to_path_buf());

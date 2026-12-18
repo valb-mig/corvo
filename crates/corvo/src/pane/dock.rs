@@ -24,39 +24,28 @@ use crate::agents::{Agents, Note, now};
 use crate::attach::{self, Attached};
 use crate::pane::chats::ChatWindow;
 
-// The folder a new chat works in: the project in focus.
 pub type Project = Rc<dyn Fn(&App) -> PathBuf>;
 
 pub enum Event {
-    // The chat button: the chat window comes, or goes.
     Chat,
 }
 
 const WIDTH: f32 = 680.;
 const CLEAR: f32 = 16.;
-// How many lines the field shows at most before it scrolls.
 const ROWS: usize = 5;
 
-// The agent, always in view at the foot of the window: above the bar, with no background, the
-// last message of the dev and what the agent is at; the bar with the field and, under it, the agent
-// button and the chat button.
 pub struct Dock {
     agents: Entity<Agents>,
     project: Project,
     field: Entity<TextareaState>,
-    // The images going with the next message.
     images: Vec<Attached>,
-    // The chat whose draft the field holds; none for a chat not begun yet.
     shown: Option<u64>,
-    // The draft of the chat not begun yet, while another one is shown.
     fresh: (String, Vec<Attached>),
-    // The draft is written down a moment after the last key, not on each.
     _saving: Option<Task<()>>,
     picker: Entity<Picker>,
     picking: bool,
     chatting: bool,
     aside: f32,
-    // The chat window, which tells whether the dev scrolled up from the end of the conversation.
     chats: Entity<ChatWindow>,
     hint: SharedString,
     _subs: Vec<Subscription>,
@@ -86,7 +75,6 @@ impl Dock {
             }),
             cx.subscribe_in(&agents, window, Self::on_agents),
         ];
-        // The time of a reply at work goes on by the second.
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -121,9 +109,6 @@ impl Dock {
         dock
     }
 
-    // The chat picked changed: what the field holds goes into the draft of the chat left, and
-    // the field takes the draft of the chat picked, its images read back from where they were
-    // kept.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.agents.read(cx).chats().active_id();
         if active == self.shown {
@@ -149,8 +134,6 @@ impl Dock {
             .update(cx, |field, cx| field.set_value(text, window, cx));
     }
 
-    // What the field holds, written into the draft of the chat it belongs to; for a chat not
-    // begun yet, kept aside.
     fn keep_draft(&mut self, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().to_string();
         match self.shown {
@@ -167,8 +150,6 @@ impl Dock {
         }
     }
 
-    // What was queued comes back to be written again, before what the field holds; into the
-    // draft of its chat when another one is shown.
     fn on_agents(
         &mut self,
         _: &Entity<Agents>,
@@ -215,7 +196,6 @@ impl Dock {
         cx.notify();
     }
 
-    // Up, with nothing written: the message queued last comes back into the field.
     fn edit_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let empty = self.field.read(cx).value().is_empty() && self.images.is_empty();
         if !empty {
@@ -234,8 +214,6 @@ impl Dock {
         true
     }
 
-    // What is queued in the chat picked, inside the bar: each message, to take out, and how
-    // the queue goes.
     fn queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let queued: Vec<String> = self
             .agents
@@ -333,7 +311,6 @@ impl Dock {
             }
             return;
         };
-        // Shift+Enter has broken the line already; it sends nothing.
         if *shift && !*secondary {
             return;
         }
@@ -342,7 +319,6 @@ impl Dock {
         if text.trim().is_empty() && self.images.is_empty() {
             return;
         }
-        // While the agent works, Enter queues it and Ctrl+Enter stops the reply to send it now.
         let project = (self.project)(cx);
         let images = self.images.clone();
         let sent = self.agents.update(cx, |agents, cx| {
@@ -359,7 +335,6 @@ impl Dock {
         }
     }
 
-    // Images come to the message; those turned away are told.
     fn attach(
         &mut self,
         images: Vec<Attached>,
@@ -367,7 +342,6 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Into the draft of a chat begun, an image is kept with the chat at once.
         let mut images = images;
         if let Some(id) = self.shown {
             for image in &mut images {
@@ -400,7 +374,6 @@ impl Dock {
         self.attach(images, refused, window, cx);
     }
 
-    // The files picker, for images to attach.
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -436,7 +409,6 @@ impl Dock {
         cx.notify();
     }
 
-    // The images going with the message, each to take back out.
     fn attached(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.images.is_empty() {
             return None;
@@ -470,7 +442,6 @@ impl Dock {
         cx.notify();
     }
 
-    // What the dev asked last, and what came of it so far.
     fn feed(&self, agents: &Agents, cx: &App) -> Option<AnyElement> {
         if self.chatting || self.picking {
             return None;
@@ -515,7 +486,6 @@ impl Dock {
                         theme.foreground,
                     )
                 }
-                // Done, but what it left in the background still runs: the agent comes back to it.
                 Some(_) if let Some(step) = chat.background().next() => (
                     Spinner::new().into_any_element(),
                     "In the background".to_owned(),
@@ -558,7 +528,6 @@ impl Dock {
             .gap_2()
             .min_w_0()
             .child(lead(lead_el))
-            // A step's title can be a whole command: it takes at most part of the line.
             .child(
                 div()
                     .flex_shrink_0()
@@ -651,7 +620,6 @@ impl Render for Dock {
         let working = agents.active().is_some_and(Chat::is_working);
         let waits = agents.someone_waits();
 
-        // It opens from the button, clear of the bar, an arrow pointing back at it.
         let view = cx.entity().downgrade();
         let picker = self.picker.clone();
         let picker = Popover::new("agent-picker")
@@ -708,7 +676,6 @@ impl Render for Dock {
                     .border_color(theme.background)
             }));
 
-        // A paste with images keeps them beside the field; one with none goes in as text.
         let field = Textarea::new(&self.field).appearance(false).on_paste({
             let view = cx.entity().downgrade();
             move |item, window, cx| {
@@ -726,7 +693,6 @@ impl Render for Dock {
             .icon(Glyph::Paperclip)
             .tooltip("Attach images")
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
-        // Up takes back what was queued while nothing is written.
         let can_edit_queued = self.images.is_empty()
             && self.field.read(cx).value().is_empty()
             && self
@@ -734,8 +700,6 @@ impl Render for Dock {
                 .read(cx)
                 .active()
                 .is_some_and(|chat| !chat.queued().is_empty());
-        // The field has a line of its own, the bar's width, and grows upward with what is written;
-        // under it the agent button, and the bar's buttons at the other end.
         let writing = div()
             .px(px(7.))
             .pt(px(4.))
@@ -754,7 +718,6 @@ impl Render for Dock {
         let queue = self.queue(cx);
         let theme = cx.theme();
         let ring = theme.ring;
-        // It floats over the panes: a click that misses its controls stops at the bar.
         let bar = v_flex()
             .id("agent-bar")
             .occlude()
@@ -763,13 +726,10 @@ impl Render for Dock {
             .border_color(theme.border)
             .bg(theme.popover)
             .shadow_lg()
-            // Image files dropped on the bar go with the message.
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ring))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.attach_paths(paths.paths(), window, cx);
             }))
-            // What the agent is at, on top, in the bar's own ground: code behind it doesn't show
-            // through.
             .children(feed.map(|feed| {
                 div()
                     .pt(px(10.))
@@ -783,8 +743,6 @@ impl Render for Dock {
             .child(writing)
             .child(tools);
 
-        // Over the bar while the dev reads up the conversation, a button back to its end.
-        // It stands on the text like the bar does: its ground, border and shadow.
         let latest = (self.chatting && self.chats.read(cx).is_behind()).then(|| {
             let chats = self.chats.clone();
             let (hover, fg) = (theme.list_hover, theme.foreground);
@@ -822,7 +780,6 @@ impl Render for Dock {
     }
 }
 
-// What the dev can pick for the agent: which agent, and the model, effort and mode it offers.
 pub struct Picker {
     agents: Entity<Agents>,
     project: Project,
@@ -834,7 +791,6 @@ impl Render for Picker {
         let agents = self.agents.read(cx);
         let current = agents.agent().to_owned();
 
-        // Only the agents the dev has, and the chat's own even when it is gone.
         let rows = agents
             .hub()
             .specs()
@@ -1109,7 +1065,6 @@ fn modes(choice: &Choice, agents: &Entity<Agents>, cx: &App) -> impl IntoElement
     v_flex().gap_0p5().children(rows)
 }
 
-// The mode on the agent button, amber when it goes on without asking.
 fn pill(mode: &Pick, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let risky = mode.is_risky();
@@ -1162,7 +1117,6 @@ fn dot(color: Hsla) -> impl IntoElement {
     div().size(px(6.)).rounded_full().bg(color)
 }
 
-// Text for a single line: lines joined, and cut where no line could show more.
 pub fn one_line(text: &str) -> String {
     const MOST: usize = 200;
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1173,7 +1127,6 @@ pub fn one_line(text: &str) -> String {
     format!("{cut}…")
 }
 
-// The message in a line: its words, and how many images went with it.
 fn said(message: &Message) -> String {
     let text = one_line(&message.text);
     let images = match message.images.len() {
@@ -1192,7 +1145,6 @@ pub fn clock(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-// A path the agent touched, from the chat's folder when it is inside it.
 pub fn relative(target: &str, chat: &Chat) -> String {
     std::path::Path::new(target)
         .strip_prefix(chat.project())

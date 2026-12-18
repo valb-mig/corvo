@@ -6,11 +6,8 @@ use agent_client_protocol_schema::v1::{
 use corvo_domain::{Answer, Choice, Diff, End, Options, Pick, Status, Step, StepKind};
 use serde_json::Value;
 
-// The id the mode takes when it comes from the agent's older session modes, set with
-// `session/set_mode` instead of as a config option.
 pub const MODE: &str = "\u{0}mode";
 
-// News of a step: what changed in it. A new step comes with all of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Patch {
     pub kind: Option<StepKind>,
@@ -19,9 +16,7 @@ pub struct Patch {
     pub target: Option<String>,
     pub diffs: Option<Vec<Diff>>,
     pub output: Option<String>,
-    // What a command printed since, told apart from the step's content: it adds to its output.
     pub printed: Option<String>,
-    // The command goes on in the background, or its terminal exited.
     pub background: Option<bool>,
 }
 
@@ -48,7 +43,6 @@ impl Patch {
         if let Some(printed) = &self.printed {
             step.set_output(format!("{}{printed}", step.output()));
         }
-        // Only a command tells when it ends, by its terminal.
         if let Some(background) = self.background {
             step.set_background(background && step.kind() == StepKind::Run);
         }
@@ -127,7 +121,6 @@ fn status(status: &ToolCallStatus) -> Status {
     }
 }
 
-// What the step works on: the file it points at, or the command it runs.
 fn target(path: Option<&std::path::PathBuf>, input: Option<&Value>) -> Option<String> {
     if let Some(path) = path {
         return Some(path.display().to_string());
@@ -149,8 +142,6 @@ fn target(path: Option<&std::path::PathBuf>, input: Option<&Value>) -> Option<St
         })
 }
 
-// What a command printed, sent apart from the step's content to a client that shows terminals,
-// in pieces that add up.
 fn printed(meta: Option<&Meta>) -> Option<String> {
     meta?
         .get("terminal_output")?
@@ -159,8 +150,6 @@ fn printed(meta: Option<&Meta>) -> Option<String> {
         .map(str::to_owned)
 }
 
-// A command asked to run in the background goes on there after its step is done, until news
-// that its terminal exited.
 fn background(input: Option<&Value>, meta: Option<&Meta>) -> Option<bool> {
     if meta.is_some_and(|meta| meta.contains_key("terminal_exit")) {
         return Some(false);
@@ -205,7 +194,6 @@ fn output(content: &[ToolCallContent], raw: Option<&Value>) -> String {
     }
 }
 
-// The picks the agent offers, by what they are for. Older agents give only their modes.
 pub fn options(config: &[SessionConfigOption], modes: Option<&SessionModeState>) -> Options {
     let mut options = Options::default();
     for option in config {

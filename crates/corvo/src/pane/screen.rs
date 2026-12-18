@@ -10,11 +10,8 @@ use gpui_kit::{
     canvas, fill, font, outline, point, px, rgb, size,
 };
 
-// The terminal's line height to the size of its text, which is the code's: it grows and shrinks
-// with it, and the grid takes as many cells as the room has at that size.
 const LINE: f32 = 1.4;
 
-// Where the grid was last painted, to find the cell under the mouse.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Layout {
     origin: (f32, f32),
@@ -28,8 +25,6 @@ impl Layout {
         self.cell.1.max(1.)
     }
 
-    // The cell under a point of the window, and the half of it the point is in; a point off the
-    // grid takes the nearest cell.
     pub fn cell_at(&self, at: Point<Pixels>) -> Option<(usize, usize, Half)> {
         if self.cols == 0 || self.rows == 0 || self.cell.0 <= 0. {
             return None;
@@ -54,7 +49,6 @@ impl Layout {
     }
 }
 
-// The room left around the grid: the panel on the right, the agent bar at the foot.
 #[derive(Clone, Copy, Debug)]
 pub struct Inset {
     pub left: f32,
@@ -73,12 +67,9 @@ struct Painted {
 struct Mark {
     bounds: Bounds<Pixels>,
     hollow: bool,
-    // The character under a block cursor, in the background's color.
     under: Option<(Point<Pixels>, ShapedLine)>,
 }
 
-// The screen of a terminal, fitted to the room it is given: its size in cells follows the room,
-// and the terminal is told whenever it changes.
 pub fn screen(
     session: Arc<Terminal>,
     layout: Rc<Slot<Layout>>,
@@ -253,8 +244,6 @@ fn paint(painted: Painted, window: &mut Window, cx: &mut App) {
     }
 }
 
-// The fills behind the cells that have a background of their own or are picked, a stretch of
-// cells of the same color at a time.
 fn backgrounds(
     frame: &Frame,
     selection: Hsla,
@@ -300,9 +289,6 @@ fn span(
     Bounds::new(at(row, from), size(width, cell.height))
 }
 
-// The text of a row in stretches of one style, each with the column it starts at; a character
-// two cells wide stands alone, so the ones after it keep their columns. Blank stretches with
-// nothing to draw are left out.
 fn runs(cells: &[Cell]) -> Vec<(usize, String, &Cell)> {
     let mut runs: Vec<(usize, String, &Cell)> = Vec::new();
     let mut open: Option<(usize, String, &Cell)> = None;

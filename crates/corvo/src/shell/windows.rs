@@ -10,13 +10,10 @@ use crate::pane::git::Tab as GitTab;
 use super::{Shell, Side};
 
 impl Shell {
-    // The window in front, the home when none is over it.
     pub fn in_front(&self, cx: &App) -> Front {
         self.scene.front(self.code.read(cx).is_shown())
     }
 
-    // Brings a window in front, or the home with every window put away; one already in front
-    // stays.
     pub(crate) fn bring(&mut self, front: Front, window: &mut Window, cx: &mut Context<Self>) {
         if self.in_front(cx) == front {
             return;
@@ -40,7 +37,6 @@ impl Shell {
         }
     }
 
-    // Puts the code away, back to the home.
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scene.close_palette();
         if self.code.read(cx).is_shown() {
@@ -48,7 +44,6 @@ impl Shell {
         }
     }
 
-    // Brings the code over the home, with the tabs left open, or puts it away.
     pub(super) fn toggle_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.code.read(cx).is_shown() {
             self.dismiss(window, cx);
@@ -57,11 +52,8 @@ impl Shell {
         }
     }
 
-    // Brings the code over the home, with the tabs left open, or with none and the file tree
-    // open to pick one.
     pub(super) fn show_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.code.update(cx, |code, cx| code.show(window, cx));
-        // With no tab, the outline has no file to follow.
         let active = self
             .bench
             .read(cx)
@@ -102,8 +94,6 @@ impl Shell {
         }
     }
 
-    // Opens the panel of the window in front, or closes it; with only the home, there is none.
-    // Closed, it hands the keys back to the window, should they have been in it.
     pub(super) fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keep = self.scene.palette().is_some();
         if self.code.read(cx).is_shown() {
@@ -160,8 +150,6 @@ impl Shell {
         }
     }
 
-    // Brings the code with the search in its panel, the keys in the query, which takes what is
-    // selected in the file in front.
     pub(super) fn on_find_in_files(
         &mut self,
         _: &FindInFiles,
@@ -177,7 +165,6 @@ impl Shell {
             .update(cx, |finds, cx| finds.focus(selected, window, cx));
     }
 
-    // What the button of a window's panel does.
     pub(super) fn panel_button(
         &self,
         cx: &Context<Self>,
@@ -192,8 +179,6 @@ impl Shell {
         }
     }
 
-    // Esc is bound for the whole window, ahead of what the fields, menus and dialogs bind it to:
-    // each of those is let have it here, in turn, before a window is put away.
     pub(super) fn on_dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         let over = window
             .context_stack()
@@ -201,7 +186,6 @@ impl Shell {
             .any(|context| context.contains("PopupMenu") || context.contains("Dialog"));
         let shown = self.code.read(cx).is_shown();
         if over {
-            // The menu or dialog in front closes, through its own binding.
             cx.propagate();
         } else if self.scene.palette().is_some() {
             self.close_palette(window, cx);
@@ -227,7 +211,6 @@ impl Shell {
         }
     }
 
-    // Whether a window is over the home.
     pub(super) fn over_home(&self, cx: &App) -> bool {
         self.scene.over_home(self.code.read(cx).is_shown())
     }
@@ -254,7 +237,6 @@ impl Shell {
         self.toggle_terminal(window, cx);
     }
 
-    // The terminal window comes over the home in the code's place, or goes.
     pub(super) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scene.is(Over::Terminal) {
             self.close_terminal(window, cx);
@@ -263,8 +245,6 @@ impl Shell {
         }
     }
 
-    // Brings the terminal window over the home, with a terminal in the project in front when
-    // there is none, the keys in it.
     pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.scene.is(Over::Terminal) {
             self.dismiss(window, cx);
@@ -286,7 +266,6 @@ impl Shell {
         cx.notify();
     }
 
-    // The git window comes over the home in the code's place, or goes.
     pub(super) fn toggle_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scene.is(Over::Git) {
             self.close_git(window, cx);
@@ -303,8 +282,6 @@ impl Shell {
         cx.notify();
     }
 
-    // The keys go back to the window: into the terminal in the terminal window, to the home when
-    // nothing is over it, so Space held moves its graph.
     pub(super) fn rest(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scene.is(Over::Terminal) {
             self.terminals
@@ -316,7 +293,6 @@ impl Shell {
         }
     }
 
-    // Alt and a number show a screen of the git window, while it is in front.
     pub(super) fn git_tab(&mut self, tab: GitTab, cx: &mut Context<Self>) {
         if !self.scene.is(Over::Git) {
             cx.propagate();
@@ -325,7 +301,6 @@ impl Shell {
         self.git.update(cx, |git, cx| git.show_tab(tab, cx));
     }
 
-    // Alt and an arrow show the repository above or below, while the git window is in front.
     pub(super) fn git_repo(&mut self, down: bool, cx: &mut Context<Self>) {
         if !self.scene.is(Over::Git) {
             cx.propagate();
@@ -340,7 +315,6 @@ impl Shell {
         cx.notify();
     }
 
-    // The chat window comes over the home in the code's place, or goes.
     pub(super) fn toggle_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scene.is(Over::Chat) {
             self.close_chat(window, cx);

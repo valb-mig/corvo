@@ -2,7 +2,6 @@ use std::path::Path;
 
 use corvo_domain::{CROWD, Column, Item, Node, column};
 
-// What a folder holds, sorted as the folder lists them.
 fn folder(names: &[&str]) -> Vec<Node> {
     let mut nodes: Vec<Node> = names
         .iter()
@@ -19,7 +18,6 @@ fn changed(names: &'static [&'static str]) -> impl Fn(&Node) -> bool {
     move |node| names.contains(&node.name())
 }
 
-// Each block as names, a pile as its kind and count.
 fn names(column: &Column) -> Vec<Vec<String>> {
     column
         .blocks
@@ -36,7 +34,6 @@ fn names(column: &Column) -> Vec<Vec<String>> {
         .collect()
 }
 
-// Rust sources, enough to crowd a folder.
 fn sources(count: usize) -> Vec<String> {
     (0..count).map(|ix| format!("m{ix:02}.rs")).collect()
 }

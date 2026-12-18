@@ -18,26 +18,20 @@ use super::parts::{apart, ask_name, badge, group, note, pill, row};
 use super::{Ctx, Tab};
 use crate::palette::{Offer, finds};
 
-// How wide the list of branches and tags on the right is.
 const PANEL: f32 = 360.;
 
-// What is picked on the list.
 #[derive(Clone, PartialEq, Eq)]
 enum Pick {
     Branch(String),
     Tag(String),
 }
 
-// The branch picked in the middle, set against a base, the branch checked out by default, as a
-// pull request would show it; and on the right the branches of the repository shown,
-// here and on its remotes, and its tags.
 pub struct Branches {
     ctx: Ctx,
     root: Option<PathBuf>,
     refs: Option<Refs>,
     filter: Entity<InputState>,
     picked: Option<Pick>,
-    // What the branch picked is set against; the branch checked out when none was chosen.
     base: Option<String>,
     compare: Entity<Compare>,
     panel: bool,
@@ -109,7 +103,6 @@ impl Branches {
                     None => false,
                 };
                 if !still {
-                    // The first branch that is not the one checked out, else that one.
                     let first = this.refs.as_ref().and_then(|refs| {
                         refs.local
                             .iter()
@@ -138,8 +131,6 @@ impl Branches {
         self.refs.as_ref()?.local.iter().find(|b| b.head)
     }
 
-    // The base the pick is set against: the one chosen, else the branch checked out, else the
-    // main one; for the branch checked out itself, its upstream or the main one.
     fn base_of(&self, picked: &str) -> Option<String> {
         if let Some(base) = &self.base
             && base != picked
@@ -228,7 +219,6 @@ impl Branches {
                 .icon(glyph)
                 .on_click(move |_, window, cx| ctx.act(op.clone(), window, cx))
         };
-        // A remote branch checks out as the local one tracking it.
         let checkout = if local {
             name.clone()
         } else {

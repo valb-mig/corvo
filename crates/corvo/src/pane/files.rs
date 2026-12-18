@@ -25,20 +25,13 @@ use crate::repos::Repos;
 
 pub enum Event {
     Pick(PathBuf),
-    // A symbol of the active file was picked: its line and column, 0-based.
     Jump(PathBuf, u32, u32),
-    // A file was made in the tree, to be opened.
     Made(PathBuf),
-    // A file or folder took another name, and the tabs that followed it.
     Renamed(Renamed),
-    // A file or folder went to the trash; the tabs of what it held, closed already.
     Trashed(Vec<PathBuf>),
-    // A terminal asked for in a folder.
     Terminal(PathBuf),
 }
 
-// What a row of the tree has typed in it: the name of a file or folder to make in a folder,
-// or the new name of one.
 enum Typing {
     Make { dir: PathBuf, kind: Kind },
     Rename(PathBuf),
@@ -51,7 +44,6 @@ struct Naming {
 }
 
 impl Naming {
-    // The row the field is in: a new one on top of the folder, or the one renamed.
     fn row(&self) -> SharedString {
         match &self.typing {
             Typing::Make { dir, .. } => making_id(dir),
@@ -71,30 +63,22 @@ fn typing_dir(typing: &Typing, dirs: &HashSet<SharedString>) -> bool {
     }
 }
 
-// The outline of the active file, nested under its row in the tree: a type holds what its impls
-// hold, its fields gathered in a row of their own. All is folded but the way to the cursor, and
-// what was opened by hand.
 #[derive(Default)]
 struct Outline {
     file: Option<PathBuf>,
     symbols: Vec<Symbol>,
-    // The line the cursor is on, to open the way to once the symbols come.
     line: Option<u32>,
-    // The rows from the file down to the symbol the cursor is in.
     way: Vec<SharedString>,
     open: HashSet<SharedString>,
-    // The file's own row folded, its symbols put away.
     shut: bool,
 }
 
-// What a row of the outline stands for.
 #[derive(Clone)]
 enum Mark {
     Symbol {
         kind: SymbolKind,
         line: u32,
         column: u32,
-        // How many fields and methods it holds, told while it is folded.
         holds: Vec<(SymbolKind, usize)>,
     },
     Group {
@@ -105,7 +89,6 @@ enum Mark {
 
 pub struct Files {
     bench: Entity<Workbench>,
-    // How each file and folder stands against the last commit, in its row's color.
     repos: Entity<Repos>,
     state: Entity<State>,
     dirs: Rc<HashSet<SharedString>>,
@@ -113,7 +96,6 @@ pub struct Files {
     outline: Outline,
     marks: Rc<HashMap<SharedString, Mark>>,
     naming: Option<Naming>,
-    // The outline being parsed, away from the window: a long file takes tens of milliseconds.
     _tracing: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -156,8 +138,6 @@ impl Files {
         self.select(path, cx);
     }
 
-    // Nests the outline of the active file, or of none, under its row, open down to the cursor's
-    // line once it is parsed; the same file again only follows the line.
     pub fn follow(
         &mut self,
         file: Option<&Path>,
@@ -180,8 +160,6 @@ impl Files {
         self.refresh(cx);
     }
 
-    // The cursor of the active file went to another line: the rows it comes into open, and the
-    // one it is in is marked. What it leaves stays as it was.
     pub fn cursor(&mut self, file: &Path, line: u32, cx: &mut Context<Self>) {
         if self.outline.file.as_deref() != Some(file) {
             return;
@@ -194,16 +172,12 @@ impl Files {
         }
     }
 
-    // The file was written: its outline is read again, what was open stays open. The last one
-    // shows until the new one comes.
     pub fn saved(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if self.outline.file.as_deref() == Some(path) {
             self.trace(window, cx);
         }
     }
 
-    // Reads the file now and parses it in the background; a parse still running for the file
-    // before is dropped.
     fn trace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tracing = None;
         let Some(file) = self.outline.file.clone() else {
@@ -228,7 +202,6 @@ impl Files {
         }));
     }
 
-    // The outline of `file` came: it takes the place of the last one, open down to the cursor.
     fn traced(&mut self, file: &Path, symbols: Vec<Symbol>, cx: &mut Context<Self>) {
         if self.outline.file.as_deref() != Some(file) {
             return;
@@ -240,8 +213,6 @@ impl Files {
         self.refresh(cx);
     }
 
-    // Takes the way to `line`, opening the rows on it that were not on the last one; tells
-    // whether any opened.
     fn walk(&mut self, line: u32) -> bool {
         let Some(file) = &self.outline.file else {
             return false;
@@ -278,8 +249,6 @@ impl Files {
             TreeEvent::Expanded(id) => (id, true),
             TreeEvent::Collapsed(id) => (id, false),
         };
-        // A row of the outline, or the file's own, folds without a reading of the tree; the
-        // file stays the one picked.
         let file = self.outline.file.clone();
         if self.marks.contains_key(id) || file.as_deref().is_some_and(|f| *id == self::id(f)) {
             if self.marks.contains_key(id) {
@@ -310,7 +279,6 @@ impl Files {
         self.refresh(cx);
     }
 
-    // A row on top of the folder, opened, to type the name of a file or folder to make in it.
     fn make(&mut self, dir: PathBuf, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.bench.update(cx, |bench, _| bench.expand(&dir)) {
             notice::error(format!("{}: {err}", dir.display()), window, cx);
@@ -323,7 +291,6 @@ impl Files {
         self.name(Typing::Make { dir, kind }, "", placeholder, window, cx);
     }
 
-    // The name of a file or folder turned into a field, its stem selected.
     fn rename(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = path
             .file_name()
@@ -347,20 +314,16 @@ impl Files {
             field.focus(window, cx);
             field.set_selected_range(0..stem, cx);
         });
-        // Enter keeps the field when the name is refused, so it can be fixed; clicking away
-        // does not.
-        let subs = vec![
-            cx.subscribe_in(&field, window, |this, _, event, window, cx| {
-                match event {
+        let subs =
+            vec![
+                cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
                     field::Event::PressEnter { .. } => this.commit(true, window, cx),
-                    // Going to another window leaves the field as it is.
                     field::Event::Blur if window.is_window_active() => {
                         this.commit(false, window, cx)
                     }
                     _ => {}
-                }
-            }),
-        ];
+                }),
+            ];
         let naming = Naming {
             typing,
             field,
@@ -376,7 +339,6 @@ impl Files {
         });
     }
 
-    // Makes or renames what the field names. A name left empty, or as it was, changes nothing.
     fn commit(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(naming) = self.naming.take() else {
             return;
@@ -421,7 +383,6 @@ impl Files {
         }
     }
 
-    // A file or folder's name is being typed in a row.
     pub fn is_naming(&self) -> bool {
         self.naming.is_some()
     }
@@ -437,7 +398,6 @@ impl Files {
         self.state.update(cx, |state, cx| state.focus(window, cx));
     }
 
-    // Asks whether to send a file or folder to the trash, telling of unsaved changes it holds.
     fn ask_trash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = path
             .file_name()
@@ -489,13 +449,10 @@ impl Files {
         }
     }
 
-    // The file or folder of the row picked in the tree.
     fn picked(&self, cx: &App) -> Option<PathBuf> {
         self.path_of(&self.state.read(cx).selected_item()?.id)
     }
 
-    // The file or folder a row stands for: a symbol's row stands for its file, and a row still
-    // being read, or named, for none.
     fn path_of(&self, id: &SharedString) -> Option<PathBuf> {
         if self.marks.contains_key(id) {
             return self.outline.file.clone();
@@ -506,9 +463,6 @@ impl Files {
         Some(PathBuf::from(id.as_ref()))
     }
 
-    // What a right click offers on the row of a file or folder, or, with none, under the rows:
-    // to make a file or folder there, to rename it or send it to the trash, to copy its path,
-    // and to open it outside.
     fn fill_menu(
         &self,
         view: &WeakEntity<Self>,
@@ -649,8 +603,6 @@ impl Render for Files {
             if let Some((row, dir, field)) = &naming
                 && row == id
             {
-                // Enter in the field ends the naming, through the field's event, and goes no
-                // further, where it would open the row picked. Esc is the window's to tell.
                 let field = div()
                     .on_action(|_: &Enter, _, _| {})
                     .child(field::compact(field));
@@ -672,7 +624,6 @@ impl Render for Files {
                     if here.as_ref() == Some(id) {
                         row = Row::here(row, cx);
                     }
-                    // A click goes to the symbol, but one that folds it away stays put.
                     if folds && entry.is_expanded() {
                         return row;
                     }
@@ -717,7 +668,6 @@ impl Render for Files {
                 None => popup,
             }
         });
-        // Under the rows, a right click offers what can be made in the project's folder.
         let under = cx.entity().downgrade();
         div()
             .id("file-tree")
@@ -740,8 +690,6 @@ impl Render for Files {
     }
 }
 
-// The items of the tree, read from the workbench's, with the outline under the active file and
-// the row of a file or folder being made on top of its folder.
 struct Build<'a> {
     outline: &'a Outline,
     making: Option<&'a Path>,
@@ -861,8 +809,6 @@ impl Build<'_> {
     }
 }
 
-// The ids of the rows from the file down to the symbol at the end of `path`, through the row
-// of fields when the way goes into one.
 fn way(file: &SharedString, symbols: &[Symbol], path: &[usize]) -> Vec<SharedString> {
     let mut ids = Vec::new();
     let mut parent = file.clone();
@@ -884,7 +830,6 @@ fn way(file: &SharedString, symbols: &[Symbol], path: &[usize]) -> Vec<SharedStr
     ids
 }
 
-// A type's fields go in a row of their own when it holds more than fields.
 fn grouped(symbol: &Symbol) -> bool {
     let nested = symbol.nested();
     is_type(symbol.kind())
@@ -903,8 +848,6 @@ fn is_data(kind: SymbolKind) -> bool {
     matches!(kind, SymbolKind::Field | SymbolKind::Variant)
 }
 
-// A symbol's row by the names that lead to it, which hold while its lines move; a name that
-// siblings before it share takes `~n`.
 fn child_id(parent: &SharedString, siblings: &[Symbol], ix: usize) -> SharedString {
     let name = siblings[ix].name();
     let before = siblings[..ix].iter().filter(|s| s.name() == name).count();
@@ -927,8 +870,6 @@ fn making_id(dir: &Path) -> SharedString {
     SharedString::from(format!("{}/\u{3}", dir.display()))
 }
 
-// The name of a file without its extension, as a rename selects it; all of it for a folder or a
-// name that starts with its only dot.
 fn stem_len(name: &str, dir: bool) -> usize {
     match name.rfind('.') {
         Some(dot) if dot > 0 && !dir => dot,
@@ -946,7 +887,6 @@ fn entry(
         .on_click(move |_, window, cx| run(window, cx))
 }
 
-// What an entry of the menu does to the tree, while it is still there.
 fn act(
     view: &WeakEntity<Files>,
     f: impl Fn(&mut Files, &mut Window, &mut Context<Files>) + 'static,

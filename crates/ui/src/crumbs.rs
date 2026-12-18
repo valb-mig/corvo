@@ -7,13 +7,8 @@ use gpui_kit::{
 use crate::file_icon::{FileIcon, FolderIcon};
 use crate::path;
 
-// How many characters of folders the crumbs show between the project and the file; past that,
-// the folders nearest the project give way to `…`, so the end, which tells the file apart,
-// stays.
 const MOST: usize = 60;
 
-// Where a file is, over its code: its project, the folders down to it, and its name, each after
-// a chevron.
 #[derive(IntoElement)]
 pub struct Crumbs {
     project: Option<SharedString>,
@@ -30,13 +25,11 @@ impl Crumbs {
         }
     }
 
-    // The project the file is in, first and standing out.
     pub fn project(mut self, project: Option<impl Into<SharedString>>) -> Self {
         self.project = project.map(Into::into);
         self
     }
 
-    // The folders from the project down to the file.
     pub fn folders(mut self, folders: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
         self.folders = folders.into_iter().map(Into::into).collect();
         self

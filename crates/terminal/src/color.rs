@@ -1,9 +1,6 @@
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
-// The colors of the terminal, picked for the black of the app: the 16 of ANSI, the cube and
-// greys of the 256, and the text, background and cursor. A program may set its own, which win.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
@@ -20,7 +17,6 @@ impl Rgb {
         }
     }
 
-    // As a 0xRRGGBB number.
     pub fn hex(self) -> u32 {
         (self.r as u32) << 16 | (self.g as u32) << 8 | self.b as u32
     }
@@ -78,8 +74,6 @@ const ANSI: [Rgb; 16] = [
     Rgb::new(0xfafafa),
 ];
 
-// The color at a place of the palette: the 16 of ANSI, the 6×6×6 cube, the 24 greys, then the
-// named ones past 255 (text, background, cursor, the dim ones).
 pub fn palette(index: usize) -> Rgb {
     const STEP: [u8; 6] = [0, 95, 135, 175, 215, 255];
     match index {
@@ -114,7 +108,6 @@ pub fn palette(index: usize) -> Rgb {
     }
 }
 
-// A color of a cell as painted: what a program set for its place first, the palette otherwise.
 pub(crate) fn resolve(color: Color, colors: &Colors) -> Rgb {
     let index = match color {
         Color::Spec(rgb) => return rgb.into(),
@@ -124,7 +117,6 @@ pub(crate) fn resolve(color: Color, colors: &Colors) -> Rgb {
     colors[index].map_or_else(|| palette(index), Rgb::from)
 }
 
-// The dim of a color: a dim ANSI color has its own place, any other is darkened.
 pub(crate) fn dim(color: Color, colors: &Colors) -> Rgb {
     match color {
         Color::Named(named) if (named as usize) < 8 => {

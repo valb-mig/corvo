@@ -214,7 +214,6 @@ fn focus_isolates_only_a_linked_project() {
     assert_eq!(spaces.get(id).unwrap().home().root, None);
 }
 
-// Another corvo saves the list too: a change is made to what it saved, not to what this one read.
 #[test]
 fn changes_land_on_what_another_saved_since() {
     let store = Memory::default();

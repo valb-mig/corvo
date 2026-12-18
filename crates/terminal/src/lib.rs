@@ -1,7 +1,3 @@
-// A terminal: a shell on a pseudoterminal, the screen it draws read by alacritty's emulator, and
-// what the dev types sent back to it. Nothing here knows the UI: it takes bytes and a size, and
-// hands out what to paint as plain cells.
-
 mod color;
 mod keys;
 
@@ -30,12 +26,9 @@ use futures::channel::mpsc;
 pub use color::{BACKGROUND, CURSOR, FOREGROUND, Rgb, palette};
 pub use keys::{Mods, encode};
 
-// How much the terminal keeps of what scrolled off its top.
 const HISTORY: usize = 10_000;
-// How long a line typed in a shell waits for the shell to be ready for it, at most.
 const STARTING: Duration = Duration::from_secs(5);
 
-// The size of the screen, in cells and in pixels per cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub cols: u16,
@@ -125,18 +118,13 @@ impl Launch {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    // The screen changed.
     Wakeup,
-    // The program named the terminal, or took its name back.
     Title(Option<String>),
     Bell,
-    // The program asked to copy this to the clipboard.
     Copy(String),
-    // The shell ended, with its exit code when it has one.
     Exited(Option<i32>),
 }
 
-// How a click picks text: a cell at a time, a word, or whole lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Cells,
@@ -144,7 +132,6 @@ pub enum Pick {
     Lines,
 }
 
-// The half of a cell a point falls in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Half {
     Left,
@@ -164,15 +151,12 @@ pub struct Cursor {
     pub row: usize,
     pub col: usize,
     pub shape: Shape,
-    // It stands on a character two cells wide.
     pub wide: bool,
 }
 
-// A cell as painted. `bg` is none where the terminal's own background shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
     pub c: char,
-    // Marks that combine with `c`, as accents.
     pub marks: Option<String>,
     pub fg: Rgb,
     pub bg: Option<Rgb>,
@@ -180,9 +164,7 @@ pub struct Cell {
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
-    // `c` takes this cell and the next.
     pub wide: bool,
-    // The second half of a wide character, painted by the cell before.
     pub spacer: bool,
     pub selected: bool,
 }
@@ -205,19 +187,16 @@ impl Default for Cell {
     }
 }
 
-// The screen as it is now, row by row.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
     pub cols: usize,
     pub rows: usize,
     pub lines: Vec<Vec<Cell>>,
     pub cursor: Option<Cursor>,
-    // Scrolled up into what went off the top, by so many lines.
     pub scrolled: usize,
 }
 
 impl Frame {
-    // The text of a row, its trailing spaces cut.
     pub fn text(&self, row: usize) -> String {
         let line: String = self
             .lines
@@ -231,16 +210,11 @@ impl Frame {
     }
 }
 
-// What the program asked of the keyboard and mouse.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
-    // Arrows in application mode, as vim and less ask.
     pub app_cursor: bool,
-    // On the screen of a full screen program, which keeps no history.
     pub alt_screen: bool,
-    // The wheel sends arrows on that screen.
     pub alt_scroll: bool,
-    // A paste goes in between markers, so the shell takes it as text and runs nothing.
     pub bracketed_paste: bool,
 }
 
@@ -250,8 +224,6 @@ pub struct Terminal {
     size: Arc<Mutex<Size>>,
     exited: Arc<AtomicBool>,
     pid: u32,
-    // The controlling side of the pseudoterminal, to ask what runs in front; valid until the
-    // shell ends.
     master: RawFd,
     cwd: PathBuf,
 }
@@ -308,7 +280,6 @@ impl Terminal {
         Ok((terminal, receiver))
     }
 
-    // The folder it started in.
     pub fn cwd(&self) -> &Path {
         &self.cwd
     }
@@ -321,14 +292,12 @@ impl Terminal {
         self.exited.load(Ordering::Acquire)
     }
 
-    // Sends bytes as they are.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         if !self.has_exited() {
             let _ = self.sender.send(Msg::Input(bytes.into()));
         }
     }
 
-    // Sends what the dev typed, bringing the screen back down to the prompt if it was scrolled.
     pub fn input(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         {
             let mut term = self.term.lock();
@@ -340,15 +309,10 @@ impl Terminal {
         self.write(bytes);
     }
 
-    // Sends a paste, between the markers when the program asked for them, its line ends as the
-    // Enter key sends them otherwise.
     pub fn paste(&self, text: &str) {
         self.input(pasted(text, self.modes().bracketed_paste).into_bytes());
     }
 
-    // Types a line in the shell and runs it; with `run` false it is left typed, for the dev to
-    // finish. A shell still starting gets it once it edits its line, so the line shows once,
-    // after the prompt, rather than echoed above it too.
     pub fn type_line(&self, line: &str, run: bool) {
         let lines = line.contains('\n');
         if self.editing() && (!lines || self.modes().bracketed_paste) {
@@ -373,7 +337,6 @@ impl Terminal {
         });
     }
 
-    // The shell edits its line itself, as zsh and bash do at their prompt.
     fn editing(&self) -> bool {
         !self.has_exited() && editing(self.master)
     }
@@ -390,7 +353,6 @@ impl Terminal {
         let _ = self.sender.send(Msg::Resize(size.window()));
     }
 
-    // Scrolls through what went off the top: up for positive lines, down for negative.
     pub fn scroll(&self, lines: i32) {
         self.term.lock().scroll_display(Scroll::Delta(lines));
     }
@@ -405,7 +367,6 @@ impl Terminal {
         }
     }
 
-    // Starts picking text at a cell of the screen as shown.
     pub fn select(&self, row: usize, col: usize, half: Half, pick: Pick) {
         let mut term = self.term.lock();
         let point = point(&term, row, col);
@@ -417,7 +378,6 @@ impl Terminal {
         term.selection = Some(Selection::new(kind, point, side(half)));
     }
 
-    // Takes the text picked on to a cell.
     pub fn extend(&self, row: usize, col: usize, half: Half) {
         let mut term = self.term.lock();
         let point = point(&term, row, col);
@@ -430,24 +390,19 @@ impl Terminal {
         self.term.lock().selection = None;
     }
 
-    // The text picked, if there is some.
     pub fn selected(&self) -> Option<String> {
         let term = self.term.lock();
         let range = term.selection.as_ref()?.to_range(&*term)?;
-        // A click with no drag picks nothing.
         if range.start == range.end && term.selection.as_ref()?.ty == SelectionType::Simple {
             return None;
         }
         term.selection_to_string().filter(|text| !text.is_empty())
     }
 
-    // The program running in front of the shell, by its name; none while the shell waits at its
-    // prompt.
     pub fn running(&self) -> Option<String> {
         if self.has_exited() {
             return None;
         }
-        // SAFETY: the descriptor stays open while the shell runs, which was just checked.
         let group = unsafe { libc::tcgetpgrp(self.master) };
         if group <= 0 || group as u32 == self.pid {
             return None;
@@ -455,7 +410,6 @@ impl Terminal {
         Some(program(group).unwrap_or_else(|| "a process".to_owned()))
     }
 
-    // The screen as it is now.
     pub fn frame(&self) -> Frame {
         let term = self.term.lock();
         let content = term.renderable_content();
@@ -539,14 +493,11 @@ impl Terminal {
 }
 
 impl Drop for Terminal {
-    // The shell is hung up on, and what it runs with it.
     fn drop(&mut self) {
         let _ = self.sender.send(Msg::Shutdown);
     }
 }
 
-// The name of a process as the dev would call it: the script a runtime runs (`pnpm` for
-// `node /usr/bin/pnpm`), else the program itself.
 fn program(pid: i32) -> Option<String> {
     const RUNTIMES: &[&str] = &[
         "node", "bun", "deno", "python", "python3", "ruby", "perl", "php", "java", "sh", "bash",
@@ -568,12 +519,8 @@ fn program(pid: i32) -> Option<String> {
     Some(first)
 }
 
-// Whether the program on the terminal reads its keys one at a time, editing the line itself,
-// rather than a line at a time as the terminal echoes it.
 fn editing(master: RawFd) -> bool {
-    // SAFETY: termios is plain data, filled in by the call when it succeeds.
     let mut termios: libc::termios = unsafe { std::mem::zeroed() };
-    // SAFETY: the descriptor is open while the shell runs, as the callers check.
     let read = unsafe { libc::tcgetattr(master, &mut termios) };
     read == 0 && termios.c_lflag & libc::ICANON == 0
 }
@@ -592,8 +539,6 @@ fn side(half: Half) -> Side {
     }
 }
 
-// What the programs in the terminal are told about it. What is hidden goes empty: the terminal can
-// only add to the environment the shell gets, not take from it.
 fn env(hide: &[String], vars: &[(String, String)]) -> HashMap<String, String> {
     let term = if terminfo("alacritty") {
         "alacritty"
@@ -604,7 +549,6 @@ fn env(hide: &[String], vars: &[(String, String)]) -> HashMap<String, String> {
         ("TERM".to_owned(), term.to_owned()),
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
         ("TERM_PROGRAM".to_owned(), "corvo".to_owned()),
-        // Not alacritty's window, so nothing should talk to it as one.
         ("ALACRITTY_WINDOW_ID".to_owned(), String::new()),
         ("WINDOWID".to_owned(), String::new()),
     ])
@@ -614,7 +558,6 @@ fn env(hide: &[String], vars: &[(String, String)]) -> HashMap<String, String> {
     .collect()
 }
 
-// Whether the system describes a terminal by that name.
 fn terminfo(name: &str) -> bool {
     let first = &name[..1];
     let hex = format!("{:x}", name.as_bytes()[0]);
@@ -634,7 +577,6 @@ fn terminfo(name: &str) -> bool {
 #[derive(Clone)]
 struct Proxy {
     events: mpsc::UnboundedSender<Event>,
-    // What answers the program, once the loop is up.
     writer: Arc<Mutex<Option<EventLoopSender>>>,
     size: Arc<Mutex<Size>>,
     exited: Arc<AtomicBool>,
@@ -668,7 +610,6 @@ impl EventListener for Proxy {
             Raw::ResetTitle => self.emit(Event::Title(None)),
             Raw::Bell => self.emit(Event::Bell),
             Raw::ClipboardStore(_, text) => self.emit(Event::Copy(text)),
-            // A program reading the clipboard could take what it should not see.
             Raw::ClipboardLoad(..) => {}
             Raw::ColorRequest(index, format) => self.answer(format(palette(index).into())),
             Raw::PtyWrite(text) => self.answer(text),

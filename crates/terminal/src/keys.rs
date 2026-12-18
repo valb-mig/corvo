@@ -1,5 +1,3 @@
-// The bytes a key sends to the program in the terminal, as xterm sends them.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
     pub ctrl: bool,
@@ -8,15 +6,11 @@ pub struct Mods {
 }
 
 impl Mods {
-    // The modifier number of xterm: 1, plus 1 for shift, 2 for alt, 4 for ctrl.
     fn code(self) -> u8 {
         1 + self.shift as u8 + 2 * self.alt as u8 + 4 * self.ctrl as u8
     }
 }
 
-// What a key sends: `key` is its name (`enter`, `up`, `f5`, `a`), `text` what it types with the
-// keyboard's layout and shift (`A`, `ç`), and `app_cursor` whether the program asked for the
-// arrows of application mode, as vim and less do. None for a key that sends nothing.
 pub fn encode(key: &str, text: Option<&str>, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> {
     let code = mods.code();
     let bytes = |s: &str| Some(s.as_bytes().to_vec());
@@ -87,7 +81,6 @@ pub fn encode(key: &str, text: Option<&str>, mods: Mods, app_cursor: bool) -> Op
     }
 }
 
-// `ESC [ n ~`, with the modifiers when there are some.
 fn tilde(number: u8, code: u8) -> Vec<u8> {
     if code > 1 {
         format!("\x1b[{number};{code}~").into_bytes()
@@ -96,7 +89,6 @@ fn tilde(number: u8, code: u8) -> Vec<u8> {
     }
 }
 
-// A key that types: ctrl turns it into its control byte, alt sends an escape before it.
 fn typed(key: &str, text: Option<&str>, mods: Mods) -> Option<Vec<u8>> {
     let mut chars = key.chars();
     let single = chars.next().filter(|_| chars.as_str().is_empty());
@@ -119,7 +111,6 @@ fn typed(key: &str, text: Option<&str>, mods: Mods) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// The control byte of a key held with ctrl: `ctrl-c` is 3, `ctrl-[` is escape.
 fn control(c: char) -> Option<u8> {
     match c.to_ascii_lowercase() {
         c @ 'a'..='z' => Some(c as u8 - b'a' + 1),

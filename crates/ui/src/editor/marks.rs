@@ -11,9 +11,6 @@ use gpui_kit::{App, Context};
 use super::State;
 use crate::git::mark_tint;
 
-// The changes of a file against its last commit: a bar in the gutter, a light fill behind the
-// lines and a tick on the scrollbar. Lines taken out leave a mark between the lines around
-// them.
 pub struct Marks {
     gutter: GutterDecorationCollection,
     fill: RangeDecorationCollection,
@@ -29,7 +26,6 @@ impl Marks {
         }
     }
 
-    // The hunks of the text as the editor has it; with no fill, only the bars and ticks.
     pub fn set(&self, text: &str, hunks: &[Hunk], fill: bool, cx: &mut App) {
         let starts = starts(text);
         let mut gutter = Vec::new();
@@ -64,15 +60,12 @@ impl Marks {
     }
 }
 
-// Where each line starts.
 fn starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0];
     starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
     starts
 }
 
-// The bytes of a run of lines, up to the start of the line after it; none, at the start of the
-// line where lines were taken out.
 fn span(starts: &[usize], len: usize, lines: &Range<usize>) -> Range<usize> {
     let at = |line: usize| starts.get(line).copied().unwrap_or(len).min(len);
     at(lines.start)..at(lines.end)

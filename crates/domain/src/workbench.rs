@@ -9,15 +9,12 @@ use crate::{
     Tabs, Tree, excerpt, owner,
 };
 
-// A file or folder under its new name, and the tabs that followed it, each from its path before
-// to the one after.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     pub path: PathBuf,
     pub tabs: Vec<(PathBuf, PathBuf)>,
 }
 
-// A file read, waiting to be parsed into its outline; see `Workbench::outliner`.
 pub struct Outliner {
     syntax: Arc<dyn Syntax + Send + Sync>,
     lang: Lang,
@@ -71,7 +68,6 @@ impl Workbench {
         &self.atlas
     }
 
-    // For what changes only how the home is arranged, with nothing to read.
     pub fn atlas_mut(&mut self) -> &mut Atlas {
         &mut self.atlas
     }
@@ -155,7 +151,6 @@ impl Workbench {
         self.tabs.touch(path);
     }
 
-    // The tab's text is back to what is on disk.
     pub fn clean(&mut self, path: &Path) {
         self.tabs.clean(path);
     }
@@ -166,8 +161,6 @@ impl Workbench {
         Ok(())
     }
 
-    // Makes an empty file, or a folder, named `name` in `dir`, and opens `dir` in the tree so it
-    // shows; where it is.
     pub fn create(&mut self, dir: &Path, name: &str, kind: Kind) -> io::Result<PathBuf> {
         let path = dir.join(checked(name)?);
         match kind {
@@ -175,13 +168,10 @@ impl Workbench {
             Kind::Dir => self.fs.create_dir(&path)?,
         }
         self.uncover(&[moved(&path)]);
-        // It is made: a folder above it that can't be shown open is no reason to say otherwise.
         self.expand(dir).ok();
         Ok(path)
     }
 
-    // Gives a file or folder another name in the same folder. The tabs of what it held follow
-    // it, and so do the folders open in the tree.
     pub fn rename(&mut self, path: &Path, name: &str) -> io::Result<Renamed> {
         self.refuse_root(path, "renamed")?;
         let Some(dir) = path.parent() else {
@@ -210,7 +200,6 @@ impl Workbench {
         Ok(Renamed { path: to, tabs })
     }
 
-    // Sends a file or folder to the trash; the tabs of what it held close. The paths of those.
     pub fn trash(&mut self, path: &Path) -> io::Result<Vec<PathBuf>> {
         self.refuse_root(path, "sent to the trash")?;
         self.fs.trash(path)?;
@@ -222,8 +211,6 @@ impl Workbench {
         Ok(closed)
     }
 
-    // Replaces what the finder finds in a file on disk; how many it replaced. A file where it
-    // finds nothing is left as it was.
     pub fn replace(&mut self, path: &Path, finder: &Finder, with: &str) -> io::Result<usize> {
         let text = self.text(path)?;
         let (text, count) = finder.replace(&text, with);
@@ -236,7 +223,6 @@ impl Workbench {
     pub fn chart(&mut self, projects: &[PathBuf]) -> io::Result<()> {
         self.atlas.chart(projects);
         for project in projects {
-            // A project that can't be read just shows nothing inside.
             self.list(project).ok();
         }
         if let Some(root) = self.atlas.root().map(Path::to_path_buf)
@@ -245,7 +231,6 @@ impl Workbench {
             self.atlas.isolate(None);
             return Err(err);
         }
-        // What can no longer be read closes; the first failure is told.
         let mut failed = None;
         let opened: Vec<Node> = self.atlas.opened().cloned().collect();
         for node in opened {
@@ -257,8 +242,6 @@ impl Workbench {
         failed.map_or(Ok(()), Err)
     }
 
-    // Brings the home back as it was left, with what can still be read; the rest doesn't come
-    // back.
     pub fn restore(&mut self, projects: &[PathBuf], left: &Arrangement) {
         self.atlas.chart(projects);
         let root = left
@@ -270,7 +253,6 @@ impl Workbench {
         {
             self.atlas.isolate(Some(root));
         }
-        // What was open comes back inside the project standing alone, or inside any of them.
         let shown: Vec<PathBuf> = match self.atlas.root() {
             Some(root) => vec![root.to_path_buf()],
             None => projects.to_vec(),
@@ -293,7 +275,6 @@ impl Workbench {
             let place = match mark {
                 Mark::Node(path) => Some(Place::Node(path.clone())),
                 Mark::Symbol(file, trail) => {
-                    // The file may be closed: its outline is read to find the symbol.
                     self.load_atlas(&Node::file(file)).ok();
                     self.atlas
                         .find(file, trail)
@@ -308,10 +289,6 @@ impl Workbench {
             .rearrange(left.nudges.clone(), left.groups.clone());
     }
 
-    // Brings files changed on disk into the home and the file trees. The folders above each one
-    // that were read are read again, so what came shows and what went goes; on the home, inside
-    // a project open there, alone or among the others, those above a file to show open down to
-    // it. A folder that can't be read any more closes. Says whether a folder opened.
     pub fn uncover(&mut self, moved: &[Moved]) -> bool {
         let open: Vec<PathBuf> = match self.atlas.root() {
             Some(root) => vec![root.to_path_buf()],
@@ -336,7 +313,6 @@ impl Workbench {
         self.reread_trees(&reread);
         let projects = self.atlas.projects().to_vec();
         let mut opened = false;
-        // Folders before what is inside them.
         for dir in reread
             .iter()
             .filter(|dir| projects.iter().any(|project| dir.starts_with(project)))
@@ -350,7 +326,6 @@ impl Workbench {
                 continue;
             };
             self.atlas.fill(dir, nodes);
-            // A folder that came shows what it holds, as one surveyed does.
             let fresh: Vec<PathBuf> = self
                 .atlas
                 .children(dir)
@@ -370,7 +345,6 @@ impl Workbench {
         opened
     }
 
-    // Each file tree reads again the folders it had read among these.
     fn reread_trees(&mut self, dirs: &BTreeSet<PathBuf>) {
         for tree in self.trees.values_mut() {
             for dir in dirs {
@@ -399,10 +373,6 @@ impl Workbench {
         Ok(())
     }
 
-    // Brings a file into sight on the home: among all the projects, its project opens; with
-    // another one standing alone, its project stands alone instead. The folders down to it open;
-    // the folder it is in shows all its files, out of their piles; and what hid it, or a folder
-    // above it, shows again. Says whether the file is in one of the projects charted.
     pub fn show_on_home(&mut self, path: &Path) -> io::Result<bool> {
         let projects = self.atlas.projects().to_vec();
         let Some(project) = owner(path, &projects).map(Path::to_path_buf) else {
@@ -446,7 +416,6 @@ impl Workbench {
         Ok(true)
     }
 
-    // Opens a folder or file of the atlas, or closes it with everything open inside.
     pub fn toggle(&mut self, node: &Node) -> io::Result<()> {
         if self.atlas.is_open(node.path()) {
             self.atlas.close(node.path());
@@ -468,7 +437,6 @@ impl Workbench {
         }
     }
 
-    // Opens a symbol of an open file, or closes it with every symbol open inside.
     pub fn toggle_symbol(&mut self, file: &Path, at: &[usize]) {
         if self.atlas.is_dived(file, at) {
             self.atlas.surface(file, at);
@@ -485,9 +453,6 @@ impl Workbench {
         Ok(self.outliner(path, depth)?.run())
     }
 
-    // The outline of a file to work out away from the workbench: the file is read now, and
-    // parsed when `run` is called, on any thread. A file in a language with no outline is not
-    // read, and gives none.
     pub fn outliner(&self, path: &Path, depth: Depth) -> io::Result<Outliner> {
         let lang = Lang::of(path);
         let text = if self.syntax.outlines(lang) {
@@ -509,8 +474,6 @@ impl Workbench {
         Ok(text[span].to_owned())
     }
 
-    // Writes `edited` over the lines that held `original`, and gives back the whole new text.
-    // Refused when those lines no longer hold `original`.
     pub fn splice(
         &mut self,
         path: &Path,
@@ -529,7 +492,6 @@ impl Workbench {
         Ok(new)
     }
 
-    // The lines where the name comes, inside the given lines or in the whole file.
     pub fn mentions(
         &self,
         path: &Path,
@@ -578,8 +540,6 @@ impl Workbench {
         Ok(())
     }
 
-    // A folder of the atlas, with the folders inside it, so each of their cards can tell what
-    // they hold.
     fn survey(&mut self, dir: &Path) -> io::Result<()> {
         self.list(dir)?;
         let dirs: Vec<PathBuf> = self
@@ -591,7 +551,6 @@ impl Workbench {
             .map(|node| node.path().to_path_buf())
             .collect();
         for dir in dirs {
-            // A folder that can't be read just shows nothing inside.
             self.list(&dir).ok();
         }
         Ok(())
@@ -608,7 +567,6 @@ impl Workbench {
         self.trees.get_mut(self.project.as_ref()?)
     }
 
-    // A project's own folder stays as it is: it is linked, not a file to work on.
     fn refuse_root(&self, path: &Path, what: &str) -> io::Result<()> {
         if self.trees.contains_key(path) || self.atlas.projects().iter().any(|p| p == path) {
             return Err(io::Error::new(
@@ -627,8 +585,6 @@ fn moved(path: &Path) -> Moved {
     }
 }
 
-// A name for a file or folder, without the blanks around it; refused when it would land
-// elsewhere, or nowhere.
 fn checked(name: &str) -> io::Result<&str> {
     let name = name.trim();
     let fault = if name.is_empty() {

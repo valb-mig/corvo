@@ -18,13 +18,8 @@ use super::Ctx;
 use super::parts::{PatchView, ago_text, ask_name, group, lines, note, pill, stat_row};
 use crate::palette::{Offer, finds};
 
-// How wide the list of stashes on the right is.
 const PANEL: f32 = 380.;
 
-// The work put aside in the repository shown: the stash picked in the middle, with its files and
-// patch, to apply, pop, drop or turn into a branch; and on the right each stash with
-// what it was saved as, where and when. Stash changes puts aside what changed now, with a
-// message.
 pub struct Stashes {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -33,7 +28,6 @@ pub struct Stashes {
     files: Vec<FileStat>,
     file: Option<String>,
     patch: Entity<PatchView>,
-    // The form that stashes what changed, while open.
     saving: bool,
     message: Entity<InputState>,
     untracked: bool,
@@ -94,8 +88,6 @@ impl Stashes {
         self._reading = Some(cx.spawn(async move |this, cx| {
             let stashes = task.await.unwrap_or_default();
             this.update(cx, |this, cx| {
-                // A stash goes by its place, which moves as others come and go: the pick
-                // follows its hash.
                 let hash = this
                     .picked
                     .and_then(|ix| this.stashes.get(ix))

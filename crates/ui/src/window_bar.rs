@@ -10,24 +10,18 @@ use gpui_kit::{
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// The bar along the top of a window over the home: its icon and name on the left, its palette's
-// field in the middle, and on the right the button of its panel and the way back to the home,
-// by Esc or the ×.
 #[derive(IntoElement)]
 pub struct WindowBar {
     glyph: Glyph,
     title: SharedString,
     subtitle: Option<SharedString>,
-    // What follows the name, as a picker of what the window shows.
     lead: Vec<AnyElement>,
     center: Option<AnyElement>,
-    // Buttons on the right, before the panel's.
     tools: Vec<AnyElement>,
     panel: Option<Panel>,
     on_close: Option<Handler>,
 }
 
-// The button that opens and closes the panel on the right of the window.
 struct Panel {
     open: bool,
     tooltip: SharedString,
@@ -48,7 +42,6 @@ impl WindowBar {
         }
     }
 
-    // What sits in the middle of the bar.
     pub fn center(mut self, center: impl IntoElement) -> Self {
         self.center = Some(center.into_any_element());
         self
@@ -64,13 +57,11 @@ impl WindowBar {
         self
     }
 
-    // Muted words beside the name, about what the window holds.
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
     }
 
-    // The button of the window's panel, lit while the panel is open.
     pub fn panel(
         mut self,
         open: bool,
@@ -106,7 +97,6 @@ impl RenderOnce for WindowBar {
                 .tooltip(panel.tooltip)
                 .on_click(move |_, window, cx| toggle(window, cx))
         });
-        // The sides take the same room, so the middle is the bar's middle.
         let left = h_flex()
             .flex_1()
             .min_w_0()
@@ -159,7 +149,6 @@ impl RenderOnce for WindowBar {
     }
 }
 
-// The field that opens a window's palette: what it searches, and the key that opens it.
 #[derive(IntoElement)]
 pub struct PaletteField {
     placeholder: SharedString,
@@ -211,7 +200,6 @@ impl RenderOnce for PaletteField {
     }
 }
 
-// A key, as a small framed label.
 fn key(label: &'static str, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     div()

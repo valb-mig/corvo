@@ -3,15 +3,9 @@ use std::path::{Path, PathBuf};
 
 use corvo_domain::{Finder, Found};
 
-// How big a file is looked into at most; a bigger one is taken for data, and passed over.
 const BIGGEST: u64 = 1 << 20;
-// How much of the start of a file tells whether it is text: none with a NUL in it is.
 const SNIFF: usize = 8000;
 
-// Looks for what the finder finds in the files of a project, those git ignores left out, in the
-// order of their paths. A file open in the editor is looked at as it is there, not as on disk;
-// one too big, or not text, is passed over. Stops at `most` hits; gives nothing when `stop`
-// says, between two files, that it is no longer wanted.
 pub fn search(
     root: &Path,
     finder: &Finder,

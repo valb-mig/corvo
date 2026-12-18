@@ -12,9 +12,6 @@ struct Kept {
     settings: RefCell<Settings>,
 }
 
-// Applies what the dev set as the app starts, and keeps it each time it changes: ctrl-shift-plus
-// and ctrl-shift-minus set the code a pixel bigger or smaller from anywhere in the window. A file
-// that can't be read leaves the defaults, and is written over on the first change.
 pub fn init(store: Box<dyn SettingStore>, cx: &mut App) {
     let settings = store.load().unwrap_or_default();
     theme::apply(settings.code_size, cx);

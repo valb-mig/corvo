@@ -14,14 +14,11 @@ use crate::home::tilde;
 use crate::pane::overview::Overview;
 use crate::pane::project_heading;
 
-// What is hidden from the home: a group, by its id, name and how many cards it has, or a card.
 enum Row {
     Group(u64, String, usize),
     Card(Place, String),
 }
 
-// The cards and groups hidden from the home, each with a way back, under the project they are
-// in, as the status bar opens it.
 pub struct Hidden {
     bench: Entity<Workbench>,
     home: Entity<Overview>,
@@ -124,7 +121,6 @@ impl Render for Hidden {
         let theme = cx.theme();
         let atlas = self.bench.read(cx).atlas();
         let projects = atlas.projects().to_vec();
-        // Each project in the order they are linked, then what is in none of them.
         let mut sections: Vec<(Option<PathBuf>, Vec<Row>)> = projects
             .iter()
             .map(|project| (Some(project.clone()), Vec::new()))
@@ -137,7 +133,6 @@ impl Render for Hidden {
                 .unwrap_or(projects.len());
             sections[at].1.push(row);
         };
-        // A group is under the project of its first card.
         for group in atlas.groups().iter().filter(|group| group.is_hidden()) {
             let first = group.members().first().map(Path::new);
             let row = Row::Group(group.id(), group.name().to_owned(), group.members().len());
@@ -174,7 +169,6 @@ impl Render for Hidden {
             if rows.is_empty() {
                 continue;
             }
-            // With one project, its name over the list says nothing.
             if several {
                 list = list.child(match &project {
                     Some(project) => project_heading(project, cx).into_any_element(),
@@ -219,7 +213,6 @@ impl Render for Hidden {
     }
 }
 
-// The icon of a hidden card, and where it is.
 fn look(
     place: &Place,
     name: &str,
@@ -227,7 +220,6 @@ fn look(
     cx: &Context<Hidden>,
 ) -> (AnyElement, String) {
     let size = px(16.);
-    // From its project's name down, as the cards tell where they are, or in full outside it.
     let near = |path: &Path| match project
         .and_then(|project| Some((project, path.strip_prefix(project).ok()?)))
     {

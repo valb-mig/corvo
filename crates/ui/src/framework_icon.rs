@@ -4,9 +4,6 @@ use gpui_kit::{App, IntoElement, Pixels, RenderOnce, SharedString, Styled as _, 
 
 use crate::language_icon::tint;
 
-// The logos of frameworks, from Simple Icons (CC0; see assets/frameworks/NOTICE.md), drawn in
-// their brand color. A framework with no logo here gets the blocks, its name said beside it.
-
 macro_rules! logo {
     ($dir:literal, $file:literal) => {
         include_str!(concat!("../assets/", $dir, "/", $file, ".svg"))
@@ -57,7 +54,6 @@ const LOGOS: &[(&str, &str, u32)] = &[
     ("Vite", logo!("frameworks", "vite"), 0x9135FF),
 ];
 
-// The logo and brand color of a framework, by the name corvo gives it.
 pub fn logo(name: &str) -> Option<(&'static str, u32)> {
     LOGOS
         .iter()

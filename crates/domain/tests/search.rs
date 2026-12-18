@@ -194,8 +194,6 @@ fn found_stops_taking_lines_at_the_most_places() {
     assert!(found.add(PathBuf::from("/one"), hits.clone(), 6));
     assert!(!found.add(PathBuf::from("/two"), hits, 6));
 
-    // Four places in the first file; in the second, its line of two would go over the most and
-    // is left out whole, with what follows it.
     assert_eq!(found.hits, 5);
     assert!(found.capped);
     assert_eq!(found.files[1].1.len(), 1);

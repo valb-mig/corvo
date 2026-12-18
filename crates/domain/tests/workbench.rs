@@ -20,7 +20,6 @@ struct Memory {
 }
 
 impl Memory {
-    // Puts a node in its folder's list, unless something is there already.
     fn place(&self, node: Node) -> io::Result<()> {
         let dir = node.path().parent().unwrap().to_path_buf();
         let mut dirs = self.dirs.borrow_mut();
@@ -32,7 +31,6 @@ impl Memory {
         Ok(())
     }
 
-    // Takes a node out of its folder's list.
     fn take(&self, path: &Path) -> io::Result<Node> {
         let mut dirs = self.dirs.borrow_mut();
         let list = dirs
@@ -506,7 +504,6 @@ fn restore_brings_the_home_back_after_lines_move() {
         )],
         ..Arrangement::default()
     };
-    // A line came in above both functions since the home was left.
     fs.files
         .borrow_mut()
         .insert(lib.clone(), "fn close()\n\nfn open()".into());
@@ -556,7 +553,6 @@ fn restore_brings_back_what_was_open_among_all_the_projects() {
     assert!(atlas.is_spread(Path::new("/p/src")));
 }
 
-// The home with /p open alone, and /p/src/deep, which holds nothing yet, closed.
 fn isolated(fs: &Memory) -> Workbench {
     fs.dirs
         .borrow_mut()
@@ -617,7 +613,6 @@ fn outside_the_project_open_the_home_stays_as_it_is() {
     assert!(!bench.atlas().is_open(Path::new("/p/src")));
 }
 
-// The home with every project, /p open among them, and /p/src/deep, which holds nothing yet.
 fn among_all(fs: &Memory) -> Workbench {
     fs.dirs
         .borrow_mut()
@@ -776,7 +771,6 @@ fn a_renamed_file_keeps_its_tab_and_what_was_typed_in_it() {
         renamed.tabs,
         [(main.to_path_buf(), PathBuf::from("/p/start.rs"))]
     );
-    // Equal paths may still be written apart: no slash is left at the end.
     assert_eq!(renamed.tabs[0].1.to_str(), Some("/p/start.rs"));
     let doc = bench.tabs().active().unwrap();
     assert_eq!(doc.name(), "start.rs");
@@ -908,7 +902,6 @@ fn showing_a_file_keeps_the_project_standing_alone_when_it_holds_it() {
     bench.toggle(&src).unwrap();
 
     assert!(bench.show_on_home(Path::new("/p/main.rs")).unwrap());
-    // Nothing was closed on the way: what was open stays.
     assert!(bench.atlas().is_open(src.path()));
     assert!(!bench.show_on_home(Path::new("/elsewhere/x.rs")).unwrap());
 }
@@ -926,6 +919,5 @@ fn showing_a_file_among_all_the_projects_opens_its_project_with_the_others_besid
     let atlas = bench.atlas();
     assert!(atlas.root().is_none());
     assert!(atlas.is_open(Path::new("/p")) && atlas.is_open(Path::new("/p/src")));
-    // What was open in another project stays.
     assert!(atlas.is_open(Path::new("/q")));
 }

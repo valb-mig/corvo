@@ -14,8 +14,6 @@ pub fn state(
     InputState::new(window, cx).placeholder(placeholder)
 }
 
-// A field for a message: Enter sends it, Shift+Enter breaks the line, and it grows with what is
-// written up to `rows` lines, then scrolls.
 pub fn message(
     placeholder: impl Into<SharedString>,
     rows: usize,
@@ -32,7 +30,6 @@ pub fn view(state: &Entity<State>) -> impl IntoElement + use<> {
     Input::new(state)
 }
 
-// A field that fits a line of small text, as in a title.
 pub fn compact(state: &Entity<State>) -> impl IntoElement + use<> {
     Input::new(state).xsmall()
 }

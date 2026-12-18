@@ -2,7 +2,6 @@ use std::path::Path;
 
 use corvo_domain::{Change, Changed, Repo, Stage, Sync};
 
-// The repository from `git status --porcelain=v2 -z --branch --show-stash`.
 pub fn parse(root: &Path, out: &[u8]) -> Repo {
     let mut branch = None;
     let mut head = None;
@@ -40,7 +39,6 @@ pub fn parse(root: &Path, out: &[u8]) -> Repo {
                 });
             }
         } else if let Some(rest) = line.strip_prefix("2 ") {
-            // The path it came from follows, as a field of its own.
             let from = fields.next();
             if let Some(path) = rest.splitn(9, ' ').nth(8) {
                 changes.push(Changed {
@@ -84,8 +82,6 @@ pub fn parse(root: &Path, out: &[u8]) -> Repo {
         .with_stashes(stashes)
 }
 
-// How a file listed with its index and work tree letters stands against the last commit; none
-// when it is new in the index and gone from the work tree.
 fn change(xy: &str) -> Option<Change> {
     let mut letters = xy.chars();
     let (x, y) = (letters.next()?, letters.next()?);
@@ -98,7 +94,6 @@ fn change(xy: &str) -> Option<Change> {
     })
 }
 
-// Where each half of the change sits.
 fn stage(xy: &str) -> Stage {
     let mut letters = xy.chars();
     let side = |letter: Option<char>| match letter? {

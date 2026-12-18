@@ -35,7 +35,6 @@ impl Shell {
         });
     }
 
-    // Files moved on disk: the home and the file tree read again the folders above them.
     pub(super) fn on_moved(
         &mut self,
         _: Entity<Repos>,
@@ -47,7 +46,6 @@ impl Shell {
         self.files.update(cx, |files, cx| files.refresh(cx));
         self.finds.update(cx, |finds, cx| finds.rerun(cx));
         self.read_scripts(cx);
-        // The files listed for the palettes are walked again when next asked.
         self.index.clear();
         self.home_files = None;
         if self.scene.palette().is_some() {
@@ -59,8 +57,6 @@ impl Shell {
         }
     }
 
-    // A script picked in the status bar runs in a terminal of its own, the terminal window
-    // coming over the home to show it.
     pub(super) fn on_scripts(
         &mut self,
         _: &Entity<Scripts>,
@@ -76,9 +72,6 @@ impl Shell {
         }
     }
 
-    // An install picked under the alert runs in a terminal of its own, the terminal window coming
-    // over the home for the dev to follow it and answer what it asks; a page opens in the
-    // browser.
     pub(super) fn on_missing(
         &mut self,
         _: &Entity<Missing>,
@@ -140,8 +133,6 @@ impl Shell {
             git::Event::Ask { project, prompt } => {
                 let (project, prompt) = (project.clone(), prompt.clone());
                 self.agents.update(cx, |agents, cx| {
-                    // A chat of another folder is left as it is: the question goes to a new one.
-                    // With nothing to ask, the chat only opens there, for the dev to write.
                     if prompt.is_empty()
                         || agents.active().is_none_or(|chat| chat.project() != project)
                     {
@@ -181,7 +172,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match note {
-            // The agent bar takes it back into its field.
             agents::Note::Unqueued { .. } => {}
             agents::Note::Missing { agent, hint } => {
                 let label = if hint.contains(' ') && !hint.starts_with("Node") {
@@ -256,7 +246,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            // The file tree and the status bar follow the project of the card clicked.
             overview::Event::Picked(project) => self.pick(project.clone(), window, cx),
             overview::Event::Link => self.browse(window, cx),
             overview::Event::Unlink(path) => self.unlink(path, window, cx),
@@ -306,15 +295,12 @@ impl Shell {
                 self.files
                     .update(cx, |files, cx| files.cursor(path, *line, cx));
             }
-            // The outline has no file left, the file tree opens to pick another, and the keys go
-            // back to the window.
             code::Event::Emptied => {
                 self.files
                     .update(cx, |files, cx| files.follow(None, None, window, cx));
                 self.panel = true;
                 self.rest(window, cx);
             }
-            // The keys go back to the window, not to the editor gone.
             code::Event::Dismissed => self.rest(window, cx),
         }
     }
@@ -325,7 +311,6 @@ impl Shell {
                 self.code
                     .update(cx, |code, cx| code.diagnose(&path, items, cx));
             }
-            // Listed under the alert of the status bar rather than said over the code.
             Note::Missing { server, hint } => {
                 self.missing
                     .update(cx, |missing, cx| missing.add(server, &hint, cx));

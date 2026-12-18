@@ -18,20 +18,8 @@ use gpui_kit::{
 
 use crate::motion::{Glides, Pan, Sight};
 
-// Cards as a tree read left to right: an open card holds its cards in the next column, with a
-// curve to each, and any number of cards can be open at once. A column can come in blocks, a
-// little apart, and end in a chip; a card can stand for a pile, with sheets under it, the wheel
-// over it turning through what it holds. A card can drop a panel down from
-// under its header; its column widens to hold it. Cards can be picked, with Ctrl or Shift on a
-// click or a box drawn on the background, to group or hide them together; a group is a frame
-// around its cards, or one card in their place when collapsed. The wheel moves the graph, and so
-// does a drag with Space held, anywhere on it. Nothing jumps: cards glide to where the
-// layout puts them, new ones coming out of the card holding them, and the zoom bar glides the
-// camera; the wheel and the mouse move it at once.
-
 pub const WIDTH: f32 = 232.;
 pub const HEIGHT: f32 = 52.;
-// A folder's card is taller, for its size and path, and has a tab on top.
 pub const FOLDER: f32 = 64.;
 const TAB: (f32, f32) = (58., 7.);
 const TAB_LEFT: f32 = 10.;
@@ -40,11 +28,8 @@ pub const SPAN: f32 = 72.;
 pub const PAD: f32 = 24.;
 pub const ZOOM_MIN: f32 = 0.3;
 pub const ZOOM_MAX: f32 = 2.;
-// The room a group's frame leaves around its cards, and the height of its title.
 pub const RIM: f32 = 12.;
 pub const TITLE: f32 = 28.;
-// The room between blocks of a column, how far the sheets of a pile show under it, the height
-// of a chip, and the room between the sheets of a pile and its chip.
 pub const BLOCK: f32 = 22.;
 pub const SHEETS: f32 = 10.;
 pub const CHIP: f32 = 28.;
@@ -52,9 +37,7 @@ pub const UNDER: f32 = 6.;
 
 const ICON: f32 = 16.;
 const STEP: f32 = 1.2;
-// How far past the viewport cards are still drawn, in pixels, so those scrolling in are there.
 pub const AROUND: f32 = 240.;
-// How far the wheel goes to turn a pile by one: a notch of a mouse wheel.
 const TURN: f32 = 48.;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -64,7 +47,6 @@ type Build = Rc<dyn Fn() -> AnyElement>;
 type Keys = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App)>;
 type Moves = Rc<dyn Fn(Vec<(SharedString, (f32, f32))>, &mut Window, &mut App)>;
 
-// A box in graph space: left, top, width and height.
 pub type Rect = (f32, f32, f32, f32);
 
 #[derive(Clone)]
@@ -75,7 +57,6 @@ pub struct Card {
     meta: Option<SharedString>,
     badge: Option<SharedString>,
     muted: bool,
-    // A color of its own for the title, and a light fill of it behind the card.
     tint: Option<(Hsla, bool)>,
     selectable: bool,
     on_click: Option<Handler>,
@@ -83,20 +64,16 @@ pub struct Card {
     actions: Vec<Action>,
     drop: Option<Drop>,
     form: Form,
-    // The chip under the sheets of a pile.
     under: Option<Under>,
     folder: Option<Folder>,
 }
 
-// What a folder's card shows besides a file's: how big it is, and where.
 #[derive(Clone)]
 struct Folder {
     size: Option<SharedString>,
     path: SharedString,
 }
 
-// How a card is drawn: plain, as the top of a pile with its sheets and a chip under it, or as a
-// chip at the end of its column, with no curve to it and its holder not sitting level with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Form {
     #[default]
@@ -111,8 +88,6 @@ struct Under {
     run: Handler,
 }
 
-// An entry of the menu a right click on the card opens, a line between entries, or an entry
-// opening a menu of its own with the entries it holds.
 #[derive(Clone)]
 struct Action {
     label: SharedString,
@@ -122,7 +97,6 @@ struct Action {
     inner: Vec<Action>,
 }
 
-// An entry of a card's menu that opens a menu of its own, as Copy holds the ways to copy.
 pub struct Submenu(Action);
 
 impl Submenu {
@@ -185,7 +159,6 @@ impl Card {
         &self.id
     }
 
-    // The icon, drawn at the size the zoom asks for.
     pub fn icon<E: IntoElement>(mut self, draw: impl Fn(Pixels) -> E + 'static) -> Self {
         self.icon = Some(Rc::new(move |size| draw(size).into_any_element()));
         self
@@ -201,8 +174,6 @@ impl Card {
         self
     }
 
-    // Drawn as a folder: taller, with a tab on top, its size beside the title (none while it is
-    // being counted) and its path under what it holds.
     pub fn folder(mut self, path: impl Into<SharedString>, size: Option<SharedString>) -> Self {
         self.folder = Some(Folder {
             size,
@@ -211,7 +182,6 @@ impl Card {
         self
     }
 
-    // The height of its header, where its curves come and go.
     fn head(&self) -> f32 {
         if self.folder.is_some() {
             FOLDER
@@ -230,7 +200,6 @@ impl Card {
         self
     }
 
-    // Whether it can be picked to act on with others; a note can't.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
         self
@@ -257,7 +226,6 @@ impl Card {
         self
     }
 
-    // A line in the card's menu, between the entries added before and after it.
     pub fn separator(mut self) -> Self {
         self.actions.push(Action {
             label: SharedString::default(),
@@ -269,7 +237,6 @@ impl Card {
         self
     }
 
-    // An entry opening a menu of its own; one with no entries is left out.
     pub fn submenu(mut self, submenu: Submenu) -> Self {
         if !submenu.0.inner.is_empty() {
             self.actions.push(submenu.0);
@@ -277,8 +244,6 @@ impl Card {
         self
     }
 
-    // A panel under the header, of the given size at zoom 1, built each time it is drawn. Its
-    // sizes inside go in rems, so they follow the zoom.
     pub fn dropdown<E: IntoElement>(
         mut self,
         element: impl Fn() -> E + 'static,
@@ -293,8 +258,6 @@ impl Card {
         self
     }
 
-    // Drawn as the top of a pile, and under its sheets a chip doing what its label says, in
-    // sight whatever the pile is turned to. Neither a pile nor a chip can be picked.
     pub fn pile(
         mut self,
         label: impl Into<SharedString>,
@@ -309,14 +272,11 @@ impl Card {
         self
     }
 
-    // What the wheel over the card does, by how many it turns: down is forward. With Ctrl the
-    // wheel still zooms, and sideways it still moves the graph.
     pub fn on_turn(mut self, f: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
         self.on_turn = Some(Rc::new(f));
         self
     }
 
-    // Drawn as a chip at the end of its column: its icon and title, a click doing what it says.
     pub fn chip(mut self) -> Self {
         self.form = Form::Chip;
         self.selectable = false;
@@ -333,9 +293,6 @@ impl Card {
     }
 }
 
-// Cards put together under a title, each known by its id: a frame around those in sight and all
-// they hold, or one card in their place when collapsed. Dragging the title, or that card, moves
-// them all.
 pub struct Group {
     id: SharedString,
     title: SharedString,
@@ -368,13 +325,11 @@ impl Group {
         self
     }
 
-    // Shown in place of the title, to type a new one in.
     pub fn editor(mut self, editor: impl IntoElement) -> Self {
         self.editor = Some(editor.into_any_element());
         self
     }
 
-    // What a click on the card of the collapsed group does.
     pub fn on_click(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(f));
         self
@@ -396,7 +351,6 @@ impl Group {
         self
     }
 
-    // The card that stands for the group while it is collapsed.
     fn stand_in(self, count: usize) -> Card {
         let meta = match count {
             1 => "1 card".to_owned(),
@@ -424,7 +378,6 @@ impl Group {
     }
 }
 
-// A card and, when it is open, the cards it holds.
 pub struct Branch {
     card: Card,
     open: bool,
@@ -447,7 +400,6 @@ impl Branch {
         self
     }
 
-    // Starts a block of its column, a little apart from the cards above it.
     pub fn apart(mut self, apart: bool) -> Self {
         self.apart = apart;
         self
@@ -459,13 +411,9 @@ impl Branch {
     }
 }
 
-// The cards a graph draws, laid out once and drawn on every frame until they change: moving the
-// camera draws what comes in sight, without building or laying out the tree again.
 #[derive(Clone)]
 pub struct Cards(Rc<Tree>);
 
-// The cards in the order the layout walks them, so a card comes before those it holds, and the
-// size of the whole graph at zoom 1.
 struct Tree {
     flat: Vec<Flat>,
     extent: (f32, f32),
@@ -475,7 +423,6 @@ struct Flat {
     card: Card,
     open: bool,
     size: (f32, f32),
-    // Where the layout puts it, before any card was moved by hand.
     spot: (f32, f32),
     holder: Option<usize>,
 }
@@ -521,9 +468,6 @@ fn flatten(
     }
 }
 
-// What a frame lays out from the cards before the camera picks what is in sight: where each card
-// shows and how opaque, the collapsed group each is out of sight in, the curves, and by the
-// index of their group, the frames of the open groups and where the collapsed ones stand.
 struct Sketch {
     at: Vec<(f32, f32)>,
     alphas: Vec<f32>,
@@ -533,8 +477,6 @@ struct Sketch {
     stands: Vec<Placed<((f32, f32), f32)>>,
 }
 
-// A group as a sketch places it: the index of the group, its frame or where it stands and how
-// opaque, the cards a drag of it moves, and how many cards it holds.
 struct Placed<T> {
     group: usize,
     at: T,
@@ -542,8 +484,6 @@ struct Placed<T> {
     count: usize,
 }
 
-// The last sketch, once nothing in it was on its way, and what it was drawn from: the same cards,
-// moves by hand and groups draw it again as it is, so moving the camera lays nothing out again.
 struct Still {
     tree: Rc<Tree>,
     nudges: HashMap<SharedString, (f32, f32)>,
@@ -551,11 +491,8 @@ struct Still {
     sketch: Rc<Sketch>,
 }
 
-// A group as far as where its cards go: its id, whether it is collapsed, and its cards.
 type Fold = (SharedString, bool, Vec<SharedString>);
 
-// A branch as the size of its card, whether it is open, and what it holds; whether it starts a
-// block of its column, and whether it trails the column, as a chip does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shape {
     pub size: (f32, f32),
@@ -565,7 +502,6 @@ pub struct Shape {
     pub children: Vec<Shape>,
 }
 
-// Where a card goes, and the cards it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spot {
     pub x: f32,
@@ -580,10 +516,6 @@ pub struct Layout {
     pub height: f32,
 }
 
-// Every depth is a column as wide as its widest card. A card sits halfway between the first and
-// the last card it holds, past any that trail, and each branch takes the height of all it holds,
-// so the cards around it make room and nothing overlaps however much is open. A block starts
-// further down than a card would. The roots stack down the first column the same way.
 pub fn layout(roots: &[Shape]) -> Layout {
     let mut widths = Vec::new();
     for root in roots {
@@ -631,7 +563,6 @@ fn place(shape: &Shape, depth: usize, top: f32, lefts: &[f32]) -> (Spot, f32) {
             top + shape.size.1,
         );
     }
-    // What it holds stacks down from `top`, each branch past the one before.
     let mut low = top;
     let mut children = Vec::with_capacity(shape.children.len());
     for (ix, child) in shape.children.iter().enumerate() {
@@ -642,7 +573,6 @@ fn place(shape: &Shape, depth: usize, top: f32, lefts: &[f32]) -> (Spot, f32) {
         children.push(spot);
         low = bottom + GAP;
     }
-    // The card sits halfway between the first card it holds and the last that doesn't trail.
     let mut level = children
         .iter()
         .zip(&shape.children)
@@ -655,7 +585,6 @@ fn place(shape: &Shape, depth: usize, top: f32, lefts: &[f32]) -> (Spot, f32) {
     (Spot { x, y, children }, bottom)
 }
 
-// Where graph space lands in the scrolled content: scaled by the zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub zoom: f32,
@@ -670,20 +599,16 @@ impl View {
         (x * self.zoom, y * self.zoom)
     }
 
-    // The graph point under a point of the viewport, scrolled by `offset`.
     pub fn under(&self, (x, y): (f32, f32), offset: (f32, f32)) -> (f32, f32) {
         ((x - offset.0) / self.zoom, (y - offset.1) / self.zoom)
     }
 
-    // The offset that puts the graph point `p` under the viewport point `at`.
     pub fn offset(&self, p: (f32, f32), at: (f32, f32)) -> (f32, f32) {
         let (x, y) = self.at(p);
         (at.0 - x, at.1 - y)
     }
 }
 
-// Where a graph is looked at from, free of any edge: how far it is moved and how close, and the
-// cards picked. It lives with the graph's owner between renders.
 #[derive(Clone, Default)]
 pub struct Camera {
     lens: Rc<RefCell<Lens>>,
@@ -692,45 +617,28 @@ pub struct Camera {
 struct Lens {
     zoom: f32,
     offset: (f32, f32),
-    // The viewport, as last painted.
     bounds: Bounds<Pixels>,
     drag: Option<Drag>,
-    // The press went to a drag or a pick, so the click it ends in is not a click.
     spent: bool,
-    // The cards picked to act on together.
     picked: Vec<SharedString>,
-    // As last laid out: how far each card was moved by hand, the box of each card that can be
-    // picked, and the card that holds each.
     nudges: HashMap<SharedString, (f32, f32)>,
     boxes: Vec<(SharedString, Rect)>,
     holders: HashMap<SharedString, SharedString>,
-    // The size of the graph at zoom 1, as last laid out.
     extent: (f32, f32),
-    // Fit the graph to the viewport on the next paint, once its size is known.
     fit: bool,
-    // The card the wheel is turning, and how far it went short of a turn.
     spin: Option<(SharedString, f32)>,
-    // The cards on their way to where the layout puts them, and the camera on its way somewhere.
     glides: Glides<SharedString>,
     pan: Option<Pan>,
-    // Motion is turned down: nothing glides.
     still: bool,
-    // Space is held: a drag anywhere moves the view.
     hand: bool,
-    // The card to glide to once the layout has it.
     seek: Option<SharedString>,
-    // The last sketch, while it can be drawn again as it is.
     sketched: Option<Still>,
 }
 
 #[derive(Clone)]
 enum Drag {
-    // Where the mouse was pressed, and the offset then.
     View(Point<Pixels>, (f32, f32)),
-    // Where the mouse was pressed, the cards moved together with how far each was moved before,
-    // and how far they went since, in graph space.
     Cards(Point<Pixels>, Vec<(SharedString, (f32, f32))>, (f32, f32)),
-    // A box picking every card it touches, from where it was pressed to the mouse, in graph space.
     Pick((f32, f32), (f32, f32)),
 }
 
@@ -772,13 +680,11 @@ impl Lens {
         }
     }
 
-    // Looks from the given sight at once.
     fn look(&mut self, sight: Sight) {
         self.zoom = sight.zoom;
         self.offset = View::new(sight.zoom).offset(sight.center, self.middle());
     }
 
-    // Heads for the given sight, gliding from where it looks now unless motion is turned down.
     fn head(&mut self, to: Sight) {
         if self.still {
             self.pan = None;
@@ -788,7 +694,6 @@ impl Lens {
         self.pan = Some(Pan::new(self.sight(), to, Instant::now()));
     }
 
-    // Where it is heading, or where it looks from when going nowhere.
     fn aim(&self) -> Sight {
         self.pan.map_or_else(|| self.sight(), |pan| pan.to())
     }
@@ -803,13 +708,10 @@ impl Camera {
         self.lens.borrow().offset
     }
 
-    // Glides to a card, picked, once the layout has it: one that is coming into the home shows
-    // as soon as it is placed. Moving the camera by hand meanwhile drops it.
     pub fn look_at(&self, key: impl Into<SharedString>) {
         self.lens.borrow_mut().seek = Some(key.into());
     }
 
-    // The wheel and the mouse move the camera at once, stopping any glide.
     fn move_by(&self, (dx, dy): (f32, f32)) {
         let mut lens = self.lens.borrow_mut();
         lens.pan = None;
@@ -817,7 +719,6 @@ impl Camera {
         lens.offset = (lens.offset.0 + dx, lens.offset.1 + dy);
     }
 
-    // Zooms at once keeping the graph point under the viewport point `at` where it is.
     fn zoom_to(&self, zoom: f32, at: (f32, f32)) {
         let mut lens = self.lens.borrow_mut();
         lens.pan = None;
@@ -827,8 +728,6 @@ impl Camera {
         lens.offset = View::new(zoom).offset(p, at);
     }
 
-    // Glides closer or further by `by`, the middle of the viewport kept; asked again on the way,
-    // it goes on from where it was heading.
     fn glide_zoom(&self, by: f32) {
         let mut lens = self.lens.borrow_mut();
         let aim = lens.aim();
@@ -836,14 +735,12 @@ impl Camera {
         lens.head(Sight { zoom, ..aim });
     }
 
-    // Glides back to where it started: zoom 1, nothing moved.
     fn reset(&self) {
         let mut lens = self.lens.borrow_mut();
         let center = lens.middle();
         lens.head(Sight { zoom: 1., center });
     }
 
-    // Moves the camera along its glide; true while it is on its way.
     fn step(&self, now: Instant, still: bool) -> bool {
         let mut lens = self.lens.borrow_mut();
         lens.still = still;
@@ -859,9 +756,6 @@ impl Camera {
         true
     }
 
-    // A card where the layout puts it, not where it shows on its way there: when it is the one
-    // sought, it is picked and the camera heads to it.
-    // Whether it set off.
     fn sought(&self, key: &SharedString, (x, y, width, height): Rect) -> bool {
         let mut lens = self.lens.borrow_mut();
         if lens.seek.as_ref() != Some(key) {
@@ -877,7 +771,6 @@ impl Camera {
         true
     }
 
-    // Where a card in sight shows now on its way to `to`, and how opaque; see `Glides::place`.
     fn place(
         &self,
         key: &SharedString,
@@ -891,13 +784,10 @@ impl Camera {
         lens.glides.place(key, to, from, now, snap)
     }
 
-    // Every card in sight was placed: true while one is still on its way.
     fn settle(&self, now: Instant) -> bool {
         self.lens.borrow_mut().glides.settle(now)
     }
 
-    // The last sketch, when it is drawn from the same cards, moves and groups, and nothing is on
-    // its way or sought.
     fn still(
         &self,
         tree: &Rc<Tree>,
@@ -917,13 +807,11 @@ impl Camera {
         self.lens.borrow_mut().sketched = still;
     }
 
-    // A window point in the viewport.
     fn local(&self, at: Point<Pixels>) -> (f32, f32) {
         let at = at - self.lens.borrow().bounds.origin;
         (f32::from(at.x), f32::from(at.y))
     }
 
-    // The graph point under a window point.
     fn under(&self, at: Point<Pixels>) -> (f32, f32) {
         let local = self.local(at);
         View::new(self.zoom()).under(local, self.offset())
@@ -937,7 +825,6 @@ impl Camera {
         self.lens.borrow().hand
     }
 
-    // Space went down or up; true when that changes what a drag does.
     fn hold(&self, hand: bool) -> bool {
         let mut lens = self.lens.borrow_mut();
         let changed = lens.hand != hand;
@@ -945,8 +832,6 @@ impl Camera {
         changed
     }
 
-    // The wheel went `by` over a card: how many turns that makes with what it went before over
-    // the same card, down being forward.
     fn turns(&self, id: &SharedString, by: f32) -> i32 {
         let mut lens = self.lens.borrow_mut();
         let went = match &lens.spin {
@@ -966,7 +851,6 @@ impl Camera {
         self.lens.borrow().picked.contains(id)
     }
 
-    // The cards picked, when the given one is among two or more of them.
     fn picked_with(&self, id: &SharedString) -> Option<Vec<SharedString>> {
         let lens = self.lens.borrow();
         (lens.picked.len() > 1 && lens.picked.contains(id)).then(|| lens.picked.clone())
@@ -976,8 +860,6 @@ impl Camera {
         self.lens.borrow_mut().picked.clear();
     }
 
-    // A press on a card's header. With `toggle` it picks the card, or lets it go; otherwise the
-    // card goes along when the mouse moves, with the others picked when it is one of them.
     fn grab(&self, id: &SharedString, at: Point<Pixels>, toggle: bool) {
         let mut lens = self.lens.borrow_mut();
         lens.pan = None;
@@ -1011,7 +893,6 @@ impl Camera {
         lens.drag = Some(Drag::Cards(at, from, (0., 0.)));
     }
 
-    // A press that takes the given cards along when the mouse moves: a group's.
     fn carry(&self, keys: &[SharedString], at: Point<Pixels>) {
         let mut lens = self.lens.borrow_mut();
         let from = keys
@@ -1028,8 +909,6 @@ impl Camera {
         lens.drag = Some(Drag::Cards(at, from, (0., 0.)));
     }
 
-    // A press on the background draws a box to pick cards with, or with Space held, a press
-    // anywhere moves the view.
     fn press(&self, at: Point<Pixels>, pick: bool) {
         let p = self.under(at);
         let mut lens = self.lens.borrow_mut();
@@ -1043,7 +922,6 @@ impl Camera {
         });
     }
 
-    // Follows the held mouse with what was pressed; false when nothing moves.
     fn follow(&self, at: Point<Pixels>) -> bool {
         let p = self.under(at);
         let mut lens = self.lens.borrow_mut();
@@ -1077,8 +955,6 @@ impl Camera {
         true
     }
 
-    // Ends the press: a click on the background lets the picked cards go, and cards dragged give
-    // where each was moved to.
     fn release(&self) -> Option<Vec<(SharedString, (f32, f32))>> {
         let mut lens = self.lens.borrow_mut();
         match lens.drag.take()? {
@@ -1097,7 +973,6 @@ impl Camera {
         }
     }
 
-    // Keeps what the last layout knows, for the presses to come.
     fn remember(
         &self,
         nudges: HashMap<SharedString, (f32, f32)>,
@@ -1106,7 +981,6 @@ impl Camera {
         extent: (f32, f32),
     ) {
         let mut lens = self.lens.borrow_mut();
-        // A picked card no longer in sight is let go, unless a box is still picking.
         if !matches!(lens.drag, Some(Drag::Pick(..))) {
             lens.picked
                 .retain(|picked| boxes.iter().any(|(id, _)| id == picked));
@@ -1117,13 +991,10 @@ impl Camera {
         lens.extent = extent;
     }
 
-    // The whole graph centred in view on the next paint.
     pub fn center(&self) {
         self.lens.borrow_mut().fit = true;
     }
 
-    // Records the viewport, gliding to fit the graph in it when asked: whether the camera moved,
-    // and whether the viewport changed size, so other cards are in sight.
     fn frame(&self, bounds: Bounds<Pixels>) -> (bool, bool) {
         let mut lens = self.lens.borrow_mut();
         let resized = lens.bounds.size != bounds.size;
@@ -1139,8 +1010,6 @@ impl Camera {
         (true, resized)
     }
 
-    // The part of the graph in sight, in graph space, with room around it for what scrolls or
-    // glides in next; none before the viewport is known, when everything is in sight.
     fn in_sight(&self) -> Option<Rect> {
         let lens = self.lens.borrow();
         let size = lens.bounds.size;
@@ -1149,8 +1018,6 @@ impl Camera {
     }
 }
 
-// The part of the graph a viewport of the given size shows, scrolled by `offset`, in graph space
-// and with AROUND pixels of room on every side; none for an empty viewport.
 pub fn sight(view: View, offset: (f32, f32), (width, height): (f32, f32)) -> Option<Rect> {
     if width <= 0. || height <= 0. {
         return None;
@@ -1165,7 +1032,6 @@ fn apart(start: Point<Pixels>, at: Point<Pixels>) -> (f32, f32) {
     (f32::from(delta.x), f32::from(delta.y))
 }
 
-// The box around the given boxes; none when there are none.
 pub fn hull(boxes: impl IntoIterator<Item = Rect>) -> Option<Rect> {
     let mut boxes = boxes.into_iter();
     let (x, y, w, h) = boxes.next()?;
@@ -1179,7 +1045,6 @@ pub fn hull(boxes: impl IntoIterator<Item = Rect>) -> Option<Rect> {
     Some((left, top, right - left, bottom - top))
 }
 
-// The box between two corners, in any order.
 pub fn span(a: (f32, f32), b: (f32, f32)) -> Rect {
     (
         a.0.min(b.0),
@@ -1193,13 +1058,10 @@ pub fn touches(a: Rect, b: Rect) -> bool {
     a.0 <= b.0 + b.2 && b.0 <= a.0 + a.2 && a.1 <= b.1 + b.3 && b.1 <= a.1 + a.3
 }
 
-// The frame of a group around the box of its cards: room on every side, and its title on top.
 pub fn frame((x, y, w, h): Rect) -> Rect {
     (x - RIM, y - RIM - TITLE, w + 2. * RIM, h + 2. * RIM + TITLE)
 }
 
-// Those of the keys that no other of them holds, however far up: moving them moves the rest
-// along, so nothing moves twice.
 pub fn heads(
     keys: &[SharedString],
     holders: &HashMap<SharedString, SharedString>,
@@ -1220,8 +1082,6 @@ pub fn heads(
         .collect()
 }
 
-// The zoom and offset that show a graph of the given size whole and centred in the viewport,
-// never closer than zoom 1.
 pub fn fit(extent: (f32, f32), viewport: (f32, f32)) -> (f32, (f32, f32)) {
     let (w, h) = (extent.0.max(1.), extent.1.max(1.));
     let zoom = (viewport.0 / w)
@@ -1232,7 +1092,6 @@ pub fn fit(extent: (f32, f32), viewport: (f32, f32)) -> (f32, (f32, f32)) {
     (zoom, offset)
 }
 
-// Lays a child out and paints it with the rem scaled, so whatever it sizes in rems follows.
 struct Scaled {
     scale: f32,
     child: AnyElement,
@@ -1300,7 +1159,6 @@ impl Element for Scaled {
     }
 }
 
-// Painted in this order, each over the ones before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stroke {
     Tree,
@@ -1312,19 +1170,14 @@ struct Edge {
     from: (f32, f32),
     to: (f32, f32),
     stroke: Stroke,
-    // Fading in with the card it goes to.
     alpha: f32,
 }
 
-// The two points a curve from `from` to `to` bends toward, leaving its card and coming into the
-// next.
 fn bends(from: (f32, f32), to: (f32, f32)) -> ((f32, f32), (f32, f32)) {
     let bend = ((to.0 - from.0) / 2.).max(SPAN / 2.);
     ((from.0 + bend, from.1), (to.0 - bend, to.1))
 }
 
-// The box a curve from `from` to `to` stays in: that of its ends and the points it bends toward,
-// which go past the ends when the cards are close.
 pub fn reach(from: (f32, f32), to: (f32, f32)) -> Rect {
     let (a, b) = bends(from, to);
     let corners = [from, to, a, b].map(|(x, y)| (x, y, 0., 0.));
@@ -1361,14 +1214,11 @@ impl Graph {
         }
     }
 
-    // Where the keys go while the graph is in front, so Space held turns a drag into moving the
-    // view. A press on the graph takes them, unless something inside it has them.
     pub fn focus(mut self, focus: &FocusHandle) -> Self {
         self.focus = Some(focus.clone());
         self
     }
 
-    // How far each card was moved by hand, by its id; what it holds moves with it.
     pub fn nudges(mut self, nudges: HashMap<SharedString, (f32, f32)>) -> Self {
         self.nudges = nudges;
         self
@@ -1379,7 +1229,6 @@ impl Graph {
         self
     }
 
-    // Cards were dragged: where each of those moved is now moved to.
     pub fn on_move(
         mut self,
         f: impl Fn(Vec<(SharedString, (f32, f32))>, &mut Window, &mut App) + 'static,
@@ -1388,7 +1237,6 @@ impl Graph {
         self
     }
 
-    // Asked from the menu of picked cards: put them in a group.
     pub fn on_group(
         mut self,
         f: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
@@ -1397,7 +1245,6 @@ impl Graph {
         self
     }
 
-    // Asked from the menu of picked cards: hide them all.
     pub fn on_hide(
         mut self,
         f: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
@@ -1406,7 +1253,6 @@ impl Graph {
         self
     }
 
-    // Asked from the zoom bar, once cards were moved: put them back where the layout says.
     pub fn on_reorganize(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_reorganize = Some(Rc::new(f));
         self
@@ -1418,7 +1264,6 @@ impl RenderOnce for Graph {
         let now = Instant::now();
         let camera = self.camera;
         let panning = camera.step(now, cx.reduce_motion());
-        // Space let go while the keys were elsewhere never comes up here.
         let keyed = self
             .focus
             .as_ref()
@@ -1434,7 +1279,6 @@ impl RenderOnce for Graph {
         let (line, lit) = (theme.muted_foreground.opacity(0.45), theme.blue);
         let drag = camera.drag();
 
-        // How far each card was moved: by hand, and by the drag going on.
         let mut nudges = self.nudges.clone();
         if let Some(Drag::Cards(_, from, by)) = &drag {
             for (key, at) in from {
@@ -1489,7 +1333,6 @@ impl RenderOnce for Graph {
             window.request_animation_frame();
         }
 
-        // Only what is in sight is drawn: with many folders open, most of the graph is not.
         let sight = camera.in_sight();
         let seen = |rect: Rect| sight.is_none_or(|sight| touches(sight, rect));
         let edges: Vec<Edge> = sketch
@@ -1516,8 +1359,6 @@ impl RenderOnce for Graph {
                     cards.push(chip_element(card.card.clone(), (x, y), zoom, alpha, cx));
                     continue;
                 }
-                // The sheets go under the top of the pile, which is a card's height, and the chip
-                // under them.
                 Form::Pile => {
                     cards.extend(sheets((x, y), zoom, alpha, cx));
                     if let Some(Under { label, run }) = card.card.under.clone() {
@@ -1608,7 +1449,6 @@ impl RenderOnce for Graph {
         });
         let (width, height) = view.at(tree.extent);
 
-        // The wheel moves the graph; with Ctrl it zooms around the mouse.
         let wheel = {
             let camera = camera.clone();
             move |event: &gpui_kit::ScrollEvent, window: &mut Window, _: &mut App| {
@@ -1651,8 +1491,6 @@ impl RenderOnce for Graph {
             camera.clone(),
         );
         let (on_move, on_drop) = (self.on_move.clone(), self.on_move);
-        // With Space held, a sheet over the cards takes the press, so a drag anywhere moves the
-        // view, the hand closing while it does.
         let hand = camera.hand().then(|| {
             let grip = camera.clone();
             let cursor = match drag {
@@ -1690,7 +1528,6 @@ impl RenderOnce for Graph {
                     }
                     return;
                 }
-                // Let go outside the graph.
                 if let Some(moves) = moved.release() {
                     if let Some(f) = &on_move {
                         f(moves, window, cx);
@@ -1714,7 +1551,6 @@ impl RenderOnce for Graph {
                         if moved {
                             window.refresh();
                         }
-                        // Drawn again for the cards a viewport of another size brings in sight.
                         if resized {
                             window.request_animation_frame();
                         }
@@ -1732,8 +1568,6 @@ impl RenderOnce for Graph {
     }
 }
 
-// The graph takes the keys on a press, unless something inside it has them, and Space held makes
-// a drag move the view.
 fn keys(el: Stateful<Div>, focus: FocusHandle, camera: &Camera) -> Stateful<Div> {
     let space = |key: &str| key == "space";
     let (down, up) = (camera.clone(), camera.clone());
@@ -1744,7 +1578,6 @@ fn keys(el: Stateful<Div>, focus: FocusHandle, camera: &Camera) -> Stateful<Div>
                 take.focus(window, cx);
             }
         })
-        // A Space typed in a field inside the graph, a group's title, stays a space.
         .on_key_down(move |event, window, cx| {
             let held = event.keystroke.modifiers;
             let plain = !(held.control || held.platform || held.alt);
@@ -1790,7 +1623,6 @@ fn zoom_bar(camera: &Camera, untangle: Option<Handler>, cx: &App) -> impl IntoEl
         }
     };
     let percent = format!("{:.0}%", camera.zoom() * 100.);
-    // Back to the layout, when cards were moved by hand.
     let untangle = untangle.map(|run| {
         button("untangle", Some(Glyph::LayoutDashboard), None)
             .on_click(move |_, window, cx| run(window, cx))
@@ -1829,7 +1661,6 @@ fn shape(branch: &Branch) -> Shape {
     }
 }
 
-// The given cards and every card they hold, however deep.
 fn held(flat: &[Flat], cards: &[usize]) -> Vec<usize> {
     let mut inside = vec![false; flat.len()];
     for (ix, card) in flat.iter().enumerate() {
@@ -1838,8 +1669,6 @@ fn held(flat: &[Flat], cards: &[usize]) -> Vec<usize> {
     (0..flat.len()).filter(|ix| inside[*ix]).collect()
 }
 
-// What a sketch is laid out from: the cards, how far each was moved, the groups, and the card
-// holding each.
 struct Lay<'a> {
     flat: &'a [Flat],
     nudges: &'a HashMap<SharedString, (f32, f32)>,
@@ -1848,9 +1677,6 @@ struct Lay<'a> {
 }
 
 impl Lay<'_> {
-    // Lays out a frame: each card where the layout puts it, moved by its own nudge and those of
-    // the cards holding it, then on its way there with the camera. With `snap`, as cards
-    // dragged are, each is just where it goes. Tells too whether a card sought was found.
     fn sketch(&self, camera: &Camera, now: Instant, snap: bool) -> (Sketch, bool) {
         let flat = self.flat;
         let mut shift: Vec<(f32, f32)> = Vec::with_capacity(flat.len());
@@ -1863,7 +1689,6 @@ impl Lay<'_> {
             at.push((card.spot.0 + by.0, card.spot.1 + by.1));
         }
 
-        // The collapsed group each card is out of sight in: that of a card holding it, or its own.
         let folded: HashMap<&SharedString, usize> = self
             .folds
             .iter()
@@ -1880,8 +1705,6 @@ impl Lay<'_> {
             tucked.push(by);
         }
 
-        // Each card in sight where it shows now, on its way to where it goes, and how opaque: one
-        // coming in comes out of the card holding it. Cards dragged are just where the mouse is.
         let mut alphas = vec![1.; flat.len()];
         let mut aimed = false;
         for (ix, card) in flat.iter().enumerate() {
@@ -1900,8 +1723,6 @@ impl Lay<'_> {
             .map(|(ix, card)| (&card.card.id, ix))
             .collect();
 
-        // Each group around its cards in sight and all they hold, or in their place when
-        // collapsed.
         let mut frames = Vec::new();
         let mut stands = Vec::new();
         let mut stood = vec![None; self.folds.len()];
@@ -1945,8 +1766,6 @@ impl Lay<'_> {
             }
         }
 
-        // A curve from a card's header to the header of each card it holds, lit to the open ones,
-        // but none to a chip; one to a collapsed group from each card holding some of its cards.
         let mut edges = Vec::new();
         let mut joined = HashSet::new();
         for (ix, card) in flat.iter().enumerate() {
@@ -2020,14 +1839,12 @@ fn paint(
     }
 }
 
-// What the cards' menus and presses reach: the camera, and what picked cards can be asked for.
 struct Hands {
     camera: Camera,
     group: Option<Keys>,
     hide: Option<Keys>,
 }
 
-// What a press on a card's header takes along: the card, or a group's cards.
 enum Press {
     Card,
     Carry(Vec<SharedString>),
@@ -2036,7 +1853,6 @@ enum Press {
 struct Look {
     open: bool,
     picked: bool,
-    // Fading in as it comes.
     alpha: f32,
 }
 
@@ -2066,7 +1882,6 @@ fn card_element(
     let grab = (hands.camera.clone(), card.id.clone());
     let head = h_flex()
         .id(head_id)
-        // The topmost card under the mouse takes the press, not those under it.
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
             cx.stop_propagation();
             let (camera, id) = &grab;
@@ -2084,7 +1899,6 @@ fn card_element(
         .h(px(height * zoom))
         .px_3()
         .gap_2()
-        // A folder's three lines start at the top, its icon level with the first.
         .when(is_folder, |head| head.items_start().pt(px(8. * zoom)))
         .children(card.icon.map(|draw| draw(px(ICON * zoom))))
         .child(match folder {
@@ -2103,7 +1917,6 @@ fn card_element(
                     card.meta
                         .map(|meta| div().truncate().text_xs().text_color(muted).child(meta)),
                 ),
-            // The title with the size on its right, what it holds, then where it is.
             Some(Folder { size, path }) => {
                 let mono = theme.mono_font_family.clone();
                 let small = rems(0.656);
@@ -2165,7 +1978,6 @@ fn card_element(
                 }
             })
         });
-    // Picked with others, the card's menu is theirs: group them or hide them.
     let together = selectable && (hands.group.is_some() || hands.hide.is_some());
     let head = if card.actions.is_empty() && !together {
         head.into_any_element()
@@ -2182,8 +1994,6 @@ fn card_element(
         })
         .into_any_element()
     };
-    // A drag or a click inside the panel stays there: it neither moves the graph nor folds
-    // the card.
     let drop = card.drop.map(|drop| {
         div()
             .id(ElementId::Name(format!("{}:drop", card.id).into()))
@@ -2210,7 +2020,6 @@ fn card_element(
             }
         }
     });
-    // A folder's card is a shade lighter than a file's.
     let base = if is_folder {
         theme.sidebar.blend(theme.foreground.opacity(0.03))
     } else {
@@ -2228,8 +2037,6 @@ fn card_element(
     };
     let hovers = clickable && !look.open && !look.picked;
     let group = SharedString::from(format!("{}:card", card.id));
-    // The tab of a folder, on top of the card at its left, over the card's own border so the
-    // two read as one. Only its border color follows the hover, which keeps the layout as is.
     let tab = is_folder.then(|| {
         div()
             .absolute()
@@ -2256,7 +2063,6 @@ fn card_element(
         .top(px(y))
         .w(px(w))
         .h(px(h))
-        // The tab stands out of a folder's card, so only a card with a panel clips.
         .when(!is_folder || drop.is_some(), |el| el.overflow_hidden())
         .opacity(look.alpha)
         .rounded_lg()
@@ -2274,8 +2080,6 @@ fn card_element(
     if !is_folder {
         return element.into_any_element();
     }
-    // The card's border is drawn over all it holds, so a line of the card's fill drawn after it
-    // takes the border out from under the tab, the two reading as one.
     let seam = div()
         .absolute()
         .left(px(x + 2. + TAB_LEFT * zoom))
@@ -2293,8 +2097,6 @@ fn card_element(
         .into_any_element()
 }
 
-// The two sheets showing under the top of a pile, each a little lighter than the card, the
-// lower one narrower.
 fn sheets((x, y): (f32, f32), zoom: f32, alpha: f32, cx: &App) -> [AnyElement; 2] {
     let theme = cx.theme();
     let sheet = |down: f32, inset: f32, bg: Hsla| {
@@ -2318,8 +2120,6 @@ fn sheets((x, y): (f32, f32), zoom: f32, alpha: f32, cx: &App) -> [AnyElement; 2
     ]
 }
 
-// A chip at the end of a column: its icon and title in a dashed pill. A press on it neither
-// moves the graph nor picks anything.
 fn chip_element(card: Card, (x, y): (f32, f32), zoom: f32, alpha: f32, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (muted, fg, hover) = (theme.muted_foreground, theme.foreground, theme.sidebar);
@@ -2349,8 +2149,6 @@ fn chip_element(card: Card, (x, y): (f32, f32), zoom: f32, alpha: f32, cx: &App)
         .into_any_element()
 }
 
-// An open group: a light fill behind its cards, and over them its title, which drags its cards
-// and opens its menu, so no card hides it.
 fn frame_element(
     group: Group,
     rect: Rect,
@@ -2376,7 +2174,6 @@ fn frame_element(
         .bg(theme.blue.opacity(0.05))
         .into_any_element();
     let title = match group.editor {
-        // Typing in the title neither drags the group nor moves the graph.
         Some(editor) => div()
             .w(px((WIDTH - 2. * RIM) * zoom))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2463,7 +2260,6 @@ fn fill(
     menu
 }
 
-// An entry of the menu of picked cards, when the graph's owner answers it.
 fn pick_item(
     menu: PopupMenu,
     label: &'static str,

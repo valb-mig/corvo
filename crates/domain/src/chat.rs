@@ -1,8 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-// A conversation with agents, kept with the workspace it belongs to. It goes on in the folder it
-// started in, with one agent at a time: a switch of agent is marked in it and the chat goes on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chat {
     id: u64,
@@ -13,20 +11,14 @@ pub struct Chat {
     created: u64,
     updated: u64,
     entries: Vec<Entry>,
-    // The agent's own session, to take the chat back up with it.
     session: Option<String>,
-    // What the dev is writing in it and has not sent.
     draft: Draft,
-    // What the dev sent while the agent was at work, waiting for its reply to end; not kept.
     queued: Vec<Message>,
 }
 
-// What the dev was writing in a chat and has not sent: going to another chat and back finds it,
-// and so does opening the workspace again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     pub text: String,
-    // The images attached to it, kept beside the chat as soon as they come.
     pub images: Vec<PathBuf>,
 }
 
@@ -40,26 +32,21 @@ impl Draft {
 pub enum Entry {
     You(Message),
     Reply(Reply),
-    // Another agent goes on from here.
     Switch(String),
 }
 
-// What the dev wrote, with the images they attached, kept as files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Message {
     pub text: String,
     pub images: Vec<PathBuf>,
 }
 
-// What an agent answered to one message: its words and the steps it took, in the order they came.
-// One it took up on its own answers no message: work it left in the background came back to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reply {
     agent: String,
     parts: Vec<Part>,
     started: u64,
     end: Option<End>,
-    // How long it took, once it ended.
     secs: u64,
     unasked: bool,
 }
@@ -70,8 +57,6 @@ pub enum Part {
     Step(Step),
 }
 
-// A stretch of a reply, as it reads: some words, or the steps taken one after another between
-// them. Each comes with the place of its first part in the reply.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Run<'a> {
     Text(usize, &'a str),
@@ -85,7 +70,6 @@ pub enum End {
     Failed(String),
 }
 
-// One thing the agent did: read, edit, search, run…, with what it touched and what came of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     id: String,
@@ -95,9 +79,7 @@ pub struct Step {
     status: Status,
     diffs: Vec<Diff>,
     output: String,
-    // The agent asks the dev before going on.
     ask: Option<Ask>,
-    // A command that goes on in the background once the step is done, until it ends.
     background: bool,
 }
 
@@ -129,7 +111,6 @@ pub struct Diff {
     pub new: String,
 }
 
-// A question the agent waits on, with the answers it offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub id: u64,
@@ -145,7 +126,6 @@ pub struct Answer {
 
 const TITLE: usize = 40;
 
-// The image types every agent that takes images reads.
 const IMAGES: [(&str, &str); 5] = [
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
@@ -154,7 +134,6 @@ const IMAGES: [(&str, &str); 5] = [
     ("webp", "image/webp"),
 ];
 
-// The media type of an image the agents take, from its extension.
 pub fn image_mime(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     IMAGES
@@ -171,7 +150,6 @@ impl Message {
         }
     }
 
-    // What the dev wrote, the images told by where they are, for an agent that reads text only.
     pub fn plain(&self) -> String {
         if self.images.is_empty() {
             return self.text.clone();
@@ -205,7 +183,6 @@ impl Chat {
         }
     }
 
-    // A chat as it was kept.
     #[allow(clippy::too_many_arguments)]
     pub fn kept(
         id: u64,
@@ -245,7 +222,6 @@ impl Chat {
         self.draft = draft;
     }
 
-    // A message sent while the agent works, to go once its reply ends.
     pub fn queue(&mut self, message: Message) {
         self.queued.push(message);
     }
@@ -254,8 +230,6 @@ impl Chat {
         &self.queued
     }
 
-    // Every message waiting, as one: their words one after another, a blank line between, and
-    // their images together.
     pub fn take_queued(&mut self) -> Option<Message> {
         if self.queued.is_empty() {
             return None;
@@ -274,7 +248,6 @@ impl Chat {
         Some(Message::new(text, images))
     }
 
-    // The last message waiting, taken back to be written again.
     pub fn unqueue_last(&mut self) -> Option<Message> {
         self.queued.pop()
     }
@@ -319,7 +292,6 @@ impl Chat {
         self.session = session;
     }
 
-    // A blank title leaves the chat as it was.
     pub fn rename(&mut self, title: &str) {
         let title = title.trim();
         if !title.is_empty() {
@@ -338,12 +310,10 @@ impl Chat {
             .count()
     }
 
-    // The dev writes: the reply of the chat's agent starts. The first message names the chat.
     pub fn ask(&mut self, text: &str, now: u64) {
         self.ask_with(text, Vec::new(), now);
     }
 
-    // A message with images: one with no words is named after them.
     pub fn ask_with(&mut self, text: &str, images: Vec<PathBuf>, now: u64) {
         if self.turns() == 0 {
             self.title = match (text.trim().is_empty(), images.len()) {
@@ -359,7 +329,6 @@ impl Chat {
         self.updated = now;
     }
 
-    // Another agent goes on with the chat; the old session stays with the old agent.
     pub fn switch(&mut self, agent: &str) {
         if self.agent == agent {
             return;
@@ -369,7 +338,6 @@ impl Chat {
         if self.turns() == 0 {
             return;
         }
-        // Two switches in a row only keep the last.
         if matches!(self.entries.last(), Some(Entry::Switch(_))) {
             self.entries.pop();
         }
@@ -383,7 +351,6 @@ impl Chat {
         })
     }
 
-    // The message the last reply answers.
     pub fn last_ask(&self) -> Option<&Message> {
         self.entries.iter().rev().find_map(|entry| match entry {
             Entry::You(message) => Some(message),
@@ -391,7 +358,6 @@ impl Chat {
         })
     }
 
-    // The agent goes on with no message from the dev, as when what it left in the background ends.
     pub fn resume(&mut self, now: u64) {
         if self.is_working() {
             return;
@@ -409,7 +375,6 @@ impl Chat {
         })
     }
 
-    // A step of any reply, the latest first: news of a command can come once its reply is over.
     pub fn step_mut(&mut self, id: &str) -> Option<&mut Step> {
         self.entries.iter_mut().rev().find_map(|entry| match entry {
             Entry::Reply(reply) => reply.step_mut(id),
@@ -417,7 +382,6 @@ impl Chat {
         })
     }
 
-    // The commands the agent left running in the background that have not ended yet.
     pub fn background(&self) -> impl Iterator<Item = &Step> {
         self.entries
             .iter()
@@ -429,7 +393,6 @@ impl Chat {
             .filter(|step| step.in_background())
     }
 
-    // The agent went away: nothing will tell when what it left in the background ends.
     pub fn forget_background(&mut self) {
         for entry in &mut self.entries {
             if let Entry::Reply(reply) = entry {
@@ -442,7 +405,6 @@ impl Chat {
         }
     }
 
-    // The reply still coming in, if any.
     pub fn reply_mut(&mut self) -> Option<&mut Reply> {
         match self.entries.last_mut() {
             Some(Entry::Reply(reply)) if reply.end.is_none() => Some(reply),
@@ -459,8 +421,6 @@ impl Chat {
             .is_some_and(|reply| reply.end.is_none() && reply.asking().is_some())
     }
 
-    // The reply is over: what it asked is no longer waited on. One the agent took up on its own and
-    // left with nothing to show goes.
     pub fn end(&mut self, end: End, now: u64) {
         if self
             .reply_mut()
@@ -481,7 +441,6 @@ impl Chat {
         self.updated = now;
     }
 
-    // A chat left working when the app closed has nothing coming in anymore.
     pub fn settle(&mut self) {
         self.forget_background();
         if let Some(reply) = self.reply_mut() {
@@ -497,14 +456,11 @@ impl Chat {
         }
     }
 
-    // Found by its title, what the dev wrote or what the agents answered.
     pub fn matches(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
         query.is_empty() || self.title.to_lowercase().contains(&query) || self.hit(&query).is_some()
     }
 
-    // Where the query is in the conversation, when it is not in the title: a bit of text around
-    // it, the match starting at the char offset given.
     pub fn snippet(&self, query: &str) -> Option<(String, usize)> {
         let query = query.trim().to_lowercase();
         if query.is_empty() || self.title.to_lowercase().contains(&query) {
@@ -519,7 +475,6 @@ impl Chat {
             .nth(15)
             .map_or(0, |(ix, _)| ix);
         let lead = if start > 0 { "…" } else { "" };
-        // On one line: each break turns into a space, so the offset still points at the match.
         let piece: String = text
             .get(start..)?
             .chars()
@@ -543,7 +498,6 @@ impl Chat {
         })
     }
 
-    // The conversation so far as plain text, for an agent that comes into the chat after it began.
     pub fn transcript(&self) -> String {
         let mut out = String::new();
         for entry in &self.entries {
@@ -619,13 +573,10 @@ impl Reply {
         self.secs
     }
 
-    // The agent took it up on its own: it answers no message.
     pub fn is_unasked(&self) -> bool {
         self.unasked
     }
 
-    // Its words without the steps between them, each text apart from the next: what copying the
-    // reply takes.
     pub fn text(&self) -> String {
         self.parts
             .iter()
@@ -637,7 +588,6 @@ impl Reply {
             .join("\n\n")
     }
 
-    // Words come in pieces: one after another make one text.
     pub fn say(&mut self, text: &str) {
         match self.parts.last_mut() {
             Some(Part::Text(last)) => last.push_str(text),
@@ -645,7 +595,6 @@ impl Reply {
         }
     }
 
-    // A step comes in, or news of one already there.
     pub fn step(&mut self, step: Step) {
         match self.step_mut(&step.id) {
             Some(known) => *known = step,
@@ -667,8 +616,6 @@ impl Reply {
         })
     }
 
-    // The reply in stretches: each text, and the steps between two texts kept together. Blank
-    // words between two steps don't part them.
     pub fn runs(&self) -> Vec<Run<'_>> {
         let mut runs = Vec::new();
         for (ix, part) in self.parts.iter().enumerate() {
@@ -684,12 +631,10 @@ impl Reply {
         runs
     }
 
-    // The step that waits on the dev.
     pub fn asking(&self) -> Option<&Step> {
         self.steps().find(|step| step.ask.is_some())
     }
 
-    // What the agent is at now: the step running, or the last one.
     pub fn current(&self) -> Option<&Step> {
         self.steps()
             .filter(|step| matches!(step.status, Status::Pending | Status::Running))
@@ -697,7 +642,6 @@ impl Reply {
             .or_else(|| self.steps().last())
     }
 
-    // The files it changed, each once.
     pub fn changed(&self) -> usize {
         let mut files = BTreeSet::new();
         for step in self.steps() {
@@ -722,7 +666,6 @@ impl Reply {
         files.len()
     }
 
-    // A line for the end of the reply: "2 files changed", or how it ended.
     pub fn summary(&self) -> String {
         match &self.end {
             Some(End::Stopped) => "Stopped".to_owned(),
@@ -783,7 +726,6 @@ impl Step {
         self.ask.as_ref()
     }
 
-    // Done, while what it started still runs in the background.
     pub fn in_background(&self) -> bool {
         self.background && self.status == Status::Done
     }
@@ -820,7 +762,6 @@ impl Step {
         self.background = background;
     }
 
-    // Lines added and taken out across its diffs.
     pub fn lines(&self) -> (usize, usize) {
         self.diffs.iter().fold((0, 0), |(add, del), diff| {
             let old = diff.old.as_deref().map_or(0, |old| old.lines().count());
@@ -831,7 +772,6 @@ impl Step {
     }
 }
 
-// Lines the old and new text keep at their start and end, the rest being what changed.
 fn common(old: &str, new: &str) -> usize {
     let old: Vec<&str> = old.lines().collect();
     let new: Vec<&str> = new.lines().collect();
@@ -845,9 +785,6 @@ fn common(old: &str, new: &str) -> usize {
     head + tail
 }
 
-// What some steps did, a few words for each kind of step, in the order the kinds came first:
-// ["Ran 3 commands", "read 2 files"]. Files are counted once however many times they were
-// touched.
 pub fn tally(steps: &[&Step]) -> Vec<String> {
     let mut kinds: Vec<StepKind> = Vec::new();
     for step in steps {
@@ -898,7 +835,6 @@ pub fn tally(steps: &[&Step]) -> Vec<String> {
         .collect()
 }
 
-// The files some steps touched, each once; a step that names none counts as one.
 fn files(steps: &[&Step]) -> usize {
     let mut files = BTreeSet::new();
     let mut unnamed = 0;
@@ -928,7 +864,6 @@ fn title(text: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-// How long ago, short: "now", "12m", "3h", "2d", "3w".
 pub fn ago(then: u64, now: u64) -> String {
     let secs = now.saturating_sub(then);
     match secs {

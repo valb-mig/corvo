@@ -2,8 +2,6 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-// The innermost nodes whose text is the name, inside the range, leaving out comments and the
-// text of strings (an interpolated name still counts).
 pub fn find(root: Node, text: &str, name: &str, within: Range<usize>) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     visit(root, text, name, &within, &mut out);

@@ -8,7 +8,6 @@ use corvo_fs::LocalFs;
 use corvo_git::GitCli;
 use gpui_kit::Context;
 
-// Where a project stands in git: its branch, and how many files changed in its repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     pub root: PathBuf,
@@ -16,14 +15,10 @@ pub struct Branch {
     pub changed: usize,
 }
 
-// What the list of workspaces knows of the linked projects, read off the main thread: the profile
-// of every project, read once a run, and the git of those shown, read again each time they are.
-// It lives as long as the window, so going back to the list reads nothing again.
 pub struct Facts {
     registry: Registry,
     profiles: HashMap<PathBuf, Profile>,
     weighing: HashSet<PathBuf>,
-    // None for a folder outside any repository.
     branches: HashMap<PathBuf, Option<Branch>>,
     looking: HashSet<PathBuf>,
 }
@@ -39,17 +34,14 @@ impl Facts {
         }
     }
 
-    // None while it is being read.
     pub fn profile(&self, project: &Path) -> Option<&Profile> {
         self.profiles.get(project)
     }
 
-    // None while it is being read, Some(None) outside git.
     pub fn branch(&self, project: &Path) -> Option<Option<&Branch>> {
         self.branches.get(project).map(Option::as_ref)
     }
 
-    // Reads the profiles not read yet, one task each.
     pub fn weigh(&mut self, projects: &[PathBuf], cx: &mut Context<Self>) {
         for project in projects {
             if self.profiles.contains_key(project) || !self.weighing.insert(project.clone()) {
@@ -74,13 +66,11 @@ impl Facts {
         }
     }
 
-    // Reads a project again, as after it was found where it moved to.
     pub fn forget(&mut self, project: &Path) {
         self.profiles.remove(project);
         self.branches.remove(project);
     }
 
-    // Reads the git of these projects again, keeping what was read before meanwhile.
     pub fn look(&mut self, projects: &[PathBuf], cx: &mut Context<Self>) {
         for project in projects {
             if !self.looking.insert(project.clone()) {

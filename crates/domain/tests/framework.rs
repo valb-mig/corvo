@@ -81,7 +81,6 @@ name = \"api\"
 version = \"0.7\"
 ";
     assert_eq!(found(&[("Cargo.toml", cargo)]), ["Axum"]);
-    // A key outside the dependencies names nothing.
     let cargo = "[package]\nname = \"leptos\"\n";
     assert!(found(&[("Cargo.toml", cargo)]).is_empty());
 }

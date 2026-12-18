@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use corvo_domain::port::Fs;
 use corvo_domain::{Docker, Node, docker};
 
-// Files by path; a folder is there while some file is under it.
 struct Disk(BTreeMap<PathBuf, String>);
 
 impl Fs for Disk {
@@ -99,7 +98,6 @@ fn a_project_with_nothing_for_containers_has_no_docker() {
 fn compose_services_tell_what_they_run_and_publish() {
     let docker = found(&[("docker-compose.yml", COMPOSE)]);
     assert_eq!(docker.compose(), Some("docker-compose.yml"));
-    // Each as `name runs ports`.
     let services: Vec<String> = docker
         .services()
         .iter()
@@ -134,7 +132,6 @@ fn dockerfiles_and_nginx_configs_are_found_in_the_folders_kept_for_them() {
         ("docker/php/Dockerfile", ""),
         ("docker/nginx/default.conf", ""),
         ("docker/php/php.ini", ""),
-        // Elsewhere, only the root is looked at.
         ("src/Dockerfile.dev", ""),
         ("config/app.conf", ""),
     ]);

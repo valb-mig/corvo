@@ -4,9 +4,6 @@ use std::path::Path;
 use crate::port::Fs;
 use crate::scan;
 
-// The languages a project is written in, by how many of its files each takes. Data, docs and
-// settings (JSON, YAML, TOML, Markdown) are not counted as languages.
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
     name: &'static str,
@@ -27,7 +24,6 @@ impl Share {
     }
 }
 
-// Extensions and name.
 const LANGUAGES: &[(&[&str], &str)] = &[
     (&["rs"], "Rust"),
     (&["ts", "tsx", "mts", "cts"], "TypeScript"),
@@ -57,7 +53,6 @@ const LANGUAGES: &[(&[&str], &str)] = &[
     (&["hs"], "Haskell"),
 ];
 
-// The language a file is written in, by its extension.
 pub fn language(name: &str) -> Option<&'static str> {
     let (_, ext) = name.rsplit_once('.')?;
     let ext = ext.to_ascii_lowercase();
@@ -67,15 +62,12 @@ pub fn language(name: &str) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
-// The languages of a project, and whether all of its files were counted: a huge one is counted
-// only as far as `scan` looks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Census {
     pub shares: Vec<Share>,
     pub whole: bool,
 }
 
-// Most files first; a tie goes by name.
 pub fn languages(fs: &dyn Fs, root: &Path) -> Vec<Share> {
     census(fs, root).shares
 }

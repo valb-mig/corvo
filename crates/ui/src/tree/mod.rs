@@ -37,7 +37,6 @@ impl Panel {
         }
     }
 
-    // What a right click on a row offers; the row stays marked while the menu is open.
     pub fn context_menu(
         mut self,
         f: impl Fn(&Entry, PopupMenu, &mut Window, &mut App) -> PopupMenu + 'static,
@@ -60,7 +59,6 @@ impl RenderOnce for Panel {
     }
 }
 
-// The rows of a tree: low, with a chevron before what opens, so many fit in a narrow panel.
 pub struct Row;
 
 impl Row {
@@ -83,7 +81,6 @@ impl Row {
         Self::build(entry, SymbolIcon::new(kind).size(ICON), cx)
     }
 
-    // The fields or variants of a type, gathered in one row under it, with how many there are.
     pub fn group(entry: &Entry, kind: SymbolKind, count: usize, cx: &App) -> ListItem {
         let muted = cx.theme().muted_foreground;
         Self::build(entry, SymbolIcon::new(kind).size(ICON), cx)
@@ -91,7 +88,6 @@ impl Row {
             .suffix(move |_, _| div().text_xs().text_color(muted).child(count.to_string()))
     }
 
-    // How many fields and methods a folded type holds, at the end of its row.
     pub fn counts(item: ListItem, counts: Vec<(SymbolKind, usize)>, cx: &App) -> ListItem {
         if counts.is_empty() {
             return item;
@@ -111,7 +107,6 @@ impl Row {
         })
     }
 
-    // The symbol the cursor is in: a bar along its left and a light fill.
     pub fn here(item: ListItem, cx: &App) -> ListItem {
         let blue = cx.theme().blue;
         item.bg(blue.opacity(0.08)).child(
@@ -125,7 +120,6 @@ impl Row {
         )
     }
 
-    // A row in a color of its own, as a changed file or folder; a file with a light fill behind.
     pub fn tint(item: ListItem, color: Hsla, fill: bool) -> ListItem {
         let item = item.text_color(color);
         if fill {
@@ -135,7 +129,6 @@ impl Row {
         }
     }
 
-    // A file or folder whose name is being typed: a field in place of its label.
     pub fn naming(entry: &Entry, dir: bool, field: impl IntoElement, cx: &App) -> ListItem {
         let label = entry.item().label.clone();
         let icon = if dir {
@@ -174,7 +167,6 @@ impl Row {
     }
 }
 
-// What opens shows a chevron, down while open; the rest keeps its room, so icons line up.
 fn chevron(entry: &Entry, cx: &App) -> AnyElement {
     let slot = div().flex_shrink_0().size(CHEVRON);
     if !entry.is_folder() {

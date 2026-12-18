@@ -15,15 +15,11 @@ use super::parts::{file_label, group, note, pill, row};
 use super::{Ctx, Event};
 use crate::palette::{Offer, finds};
 
-// What a merge, rebase, cherry-pick or revert stopped on, while it waits on the dev: a band on
-// top telling what is half done, to go on, skip the step or give up; the files in conflict and
-// those ready; and the file picked with each conflict in place, its sides kept one by one.
 pub struct Conflicts {
     ctx: Ctx,
     root: Option<PathBuf>,
     picked: Option<PathBuf>,
     state: Entity<DiffState>,
-    // The file's text as read, to tell whether a conflict was resolved since.
     trouble: Option<String>,
     resolved: usize,
     _reading: Option<Task<()>>,
@@ -96,7 +92,6 @@ impl Conflicts {
         Some(inner.to_string_lossy().replace('\\', "/"))
     }
 
-    // Reads the file picked from disk, with its conflict markers.
     fn read(&mut self, cx: &mut Context<Self>) {
         self.resolved = 0;
         let Some(path) = self.picked.clone() else {
@@ -138,8 +133,6 @@ impl Conflicts {
             .map_or(0, |file| file.conflicts().len())
     }
 
-    // Writes the file as resolved in the window, then marks it resolved. A file with no
-    // conflict left in it, resolved in the code, is only marked.
     fn mark_resolved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(path), Some(inner)) = (
             self.picked.clone(),
@@ -385,7 +378,6 @@ impl Conflicts {
             }
         };
         let rebasing = matches!(self.doing(cx), Some(Doing::Rebase { .. }));
-        // In a rebase, ours is the branch rebased onto and theirs the commit being replayed.
         let (ours, theirs) = if rebasing {
             ("All upstream", "All mine")
         } else {

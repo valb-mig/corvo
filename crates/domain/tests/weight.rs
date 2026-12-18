@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use corvo_domain::port::Fs;
 use corvo_domain::{Node, Weight, bytes, weigh};
 
-// Files by path, with their sizes; a folder is there while some file is under it.
 struct Disk(BTreeMap<PathBuf, u64>);
 
 impl Fs for Disk {

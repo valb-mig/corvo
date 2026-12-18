@@ -129,7 +129,6 @@ fn a_numbered_workspace_gets_a_uuid_that_holds() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-// Two corvos over one file: each change is made to what the other saved, not undone by it.
 #[test]
 fn two_corvos_keep_each_others_changes() {
     let dir = scratch("two");

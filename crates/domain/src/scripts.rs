@@ -7,10 +7,6 @@ use serde::de::{MapAccess, Visitor};
 
 use crate::port::Fs;
 
-// The scripts a project offers to run in a terminal, from the files that keep them at its root:
-// the recipes of a justfile, the scripts of package.json and composer.json, the targets of a
-// Makefile. Each comes as the command that runs it.
-
 const SIZE: usize = 512 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,29 +38,23 @@ impl Script {
         &self.name
     }
 
-    // What runs it, as typed in a shell.
     pub fn command(&self) -> &str {
         &self.command
     }
 
-    // The file it comes from: `justfile`, `package.json`, `composer.json` or `Makefile`.
     pub fn source(&self) -> &'static str {
         self.source
     }
 
-    // What it does: its description, or what it runs.
     pub fn about(&self) -> Option<&str> {
         self.detail.as_deref()
     }
 
-    // It needs arguments the dev types after the command, so the command is not run on its own.
     pub fn asks(&self) -> bool {
         self.asks
     }
 }
 
-// The scripts at the root of a project, a file at a time: justfile, package.json, composer.json,
-// Makefile, each in the order the file has them.
 pub fn scripts(fs: &dyn Fs, root: &Path) -> Vec<Script> {
     let mut found = Vec::new();
     if let Some(text) = first(fs, root, &["justfile", "Justfile", ".justfile"]) {
@@ -95,7 +85,6 @@ fn read(fs: &dyn Fs, path: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-// A name as a shell takes it: as it is when it holds nothing the shell reads, in quotes otherwise.
 fn quote(name: &str) -> String {
     let plain = !name.is_empty()
         && name
@@ -108,8 +97,6 @@ fn quote(name: &str) -> String {
     }
 }
 
-// The recipes of a justfile, but the private ones: those named with a leading `_` or marked
-// `[private]`. The comment right above a recipe tells what it does, else its first line.
 fn just(text: &str) -> Vec<Script> {
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
@@ -162,8 +149,6 @@ fn just(text: &str) -> Vec<Script> {
     found
 }
 
-// A recipe's name and its parameters, from the line that opens it; none for a setting, a
-// variable, an alias, an import or a module.
 fn recipe(line: &str) -> Option<(&str, Vec<&str>)> {
     const WORDS: &[&str] = &["set", "alias", "export", "import", "mod", "unexport"];
     let line = line.strip_prefix('@').unwrap_or(line);
@@ -181,8 +166,6 @@ fn recipe(line: &str) -> Option<(&str, Vec<&str>)> {
     Some((name, params(&head[name.len()..])))
 }
 
-// Where the colon that ends a recipe's head is, outside quotes; none when it starts `:=`, as in
-// a variable, a setting or an alias.
 fn colon(line: &str) -> Option<usize> {
     let mut quote = None;
     for (at, c) in line.char_indices() {
@@ -199,7 +182,6 @@ fn colon(line: &str) -> Option<usize> {
     None
 }
 
-// The parameters of a recipe, each with its default when it has one, quotes kept whole.
 fn params(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut start = None;
@@ -225,7 +207,6 @@ fn params(text: &str) -> Vec<&str> {
     found
 }
 
-// A parameter the dev must give: one with no default, `+` taking one or more; `*` takes none.
 fn asked(param: &str) -> bool {
     let param = param.trim_start_matches('$');
     !param.starts_with('*') && !param.contains('=')
@@ -250,8 +231,6 @@ impl Manager {
     }
 }
 
-// The package manager of a Node project: by its lock file, then by the `packageManager` it
-// names, npm otherwise.
 fn manager(fs: &dyn Fs, root: &Path, text: &str) -> Manager {
     const LOCKS: &[(&str, Manager)] = &[
         ("pnpm-lock.yaml", Manager::Pnpm),
@@ -277,8 +256,6 @@ fn manager(fs: &dyn Fs, root: &Path, text: &str) -> Manager {
     }
 }
 
-// The scripts of package.json, run with the project's package manager. A `pre` or `post` hook
-// of another script runs with it, so it is not listed.
 fn package(text: &str, manager: Manager) -> Vec<Script> {
     let Ok(manifest) = serde_json::from_str::<Manifest>(text) else {
         return Vec::new();
@@ -302,8 +279,6 @@ fn package(text: &str, manager: Manager) -> Vec<Script> {
         .collect()
 }
 
-// The scripts of composer.json, but the ones composer runs on its own events (`post-install-cmd`
-// and the like). Its `scripts-descriptions` tell what they do, else what they run.
 fn composer(text: &str) -> Vec<Script> {
     let Ok(manifest) = serde_json::from_str::<Manifest>(text) else {
         return Vec::new();
@@ -332,8 +307,6 @@ fn composer(text: &str) -> Vec<Script> {
         .collect()
 }
 
-// The targets of a Makefile, but special ones (`.PHONY`), patterns and variables. A comment
-// after `##` on a target's line tells what it does.
 fn make(text: &str) -> Vec<Script> {
     let mut found: Vec<Script> = Vec::new();
     for line in text.lines() {
@@ -373,7 +346,6 @@ struct Manifest {
     manager: Option<String>,
 }
 
-// The entries of a JSON object in the order the file has them.
 #[derive(Default)]
 struct Entries(Vec<(String, serde_json::Value)>);
 

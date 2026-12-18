@@ -19,16 +19,12 @@ use crate::pane::overview::Overview;
 use crate::pane::terminals::Terminals;
 use crate::shell::{self, Shell, glyph, name_of};
 
-// How many files of a project the code's palette lists at most, of those that match.
 const SHOWN: usize = 50;
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// What an action of corvo's own palette dispatches, made when it is picked.
 type MakeAction = fn() -> Box<dyn Action>;
 
-// One thing a window's palette offers: what it shows, what picking it does, and what picking it
-// with Ctrl held does, when that is something else.
 pub struct Offer {
     pub glyph: Glyph,
     pub label: SharedString,
@@ -187,7 +183,6 @@ pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
     offers
 }
 
-// Whether every word of the query is in the text, in any case.
 fn debugs(stage: Option<Stage>) -> Vec<(Glyph, &'static str, Command, MakeAction)> {
     let live = stage.and_then(Stage::program).is_some();
     let mut debugs: Vec<(Glyph, &'static str, Command, MakeAction)> = Vec::new();
@@ -219,18 +214,14 @@ pub fn finds(query: &str, text: &str) -> bool {
     has(&words(query), &text.to_lowercase())
 }
 
-// The words of a query, lowercased once for all the texts they are looked for in.
 fn words(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
 
-// Whether every word is in the text, already lowercased.
 fn has(words: &[String], lower: &str) -> bool {
     words.iter().all(|word| lower.contains(word.as_str()))
 }
 
-// A file of a project for the code's palette, with its path inside the project as the palette
-// shows it and as it searches it; made once, when the files of the project are walked.
 pub struct Listed {
     path: PathBuf,
     shown: String,
@@ -245,9 +236,6 @@ impl Listed {
     }
 }
 
-// The files of a project a query finds, by where they are in the list, leaving out the open
-// ones. A project can have thousands, so what the last query found is kept while the query, the
-// files and the open tabs stay the same: drawing the palette again does not search again.
 #[derive(Default)]
 pub struct Search {
     last: RefCell<Option<Found>>,
@@ -292,7 +280,6 @@ impl Search {
     }
 }
 
-// The chat window's: a new chat, then the chats, newest first, found by title and messages.
 pub fn chats(
     window: &Entity<ChatWindow>,
     agents: &Entity<Agents>,
@@ -335,7 +322,6 @@ pub fn chats(
     offers
 }
 
-// The code's: the open files, then the files of the project in front, found by their path in it.
 pub fn code(
     code: &Entity<Code>,
     bench: &Entity<Workbench>,
@@ -379,9 +365,6 @@ pub fn code(
     tabs.chain(rest).collect()
 }
 
-// The home's: the files of every project linked, by their path from the folder the projects are
-// in, so each starts with its project's name. Picking one shows it on the home; with Ctrl, it
-// opens in the code.
 pub fn home(
     home: &Entity<Overview>,
     code: &Entity<Code>,
@@ -416,8 +399,6 @@ pub fn home(
         .collect()
 }
 
-// The terminal window's: a new terminal, the terminals by name, then the scripts of every
-// project, each run in a terminal of its own.
 pub fn terminals(
     terminals: &Entity<Terminals>,
     scripts: &[(PathBuf, Vec<Script>)],
@@ -473,7 +454,6 @@ pub fn terminals(
     offers
 }
 
-// A path as it reads inside its project or repository.
 fn inside(root: Option<&Path>, path: &Path) -> String {
     root.and_then(|root| path.strip_prefix(root).ok())
         .unwrap_or(path)
@@ -513,7 +493,6 @@ mod tests {
         let rows = Search::default().found(&files, "CODE", &[open.as_path()]);
 
         assert_eq!(&*rows, [1]);
-        // The project's own folder is not part of what is searched.
         assert!(Search::default().found(&files, "p/src", &[]).is_empty());
     }
 

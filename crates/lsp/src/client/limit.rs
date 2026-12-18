@@ -24,7 +24,6 @@ pub fn command(program: &str, mb: u64) -> io::Result<Command> {
     Ok(cmd)
 }
 
-// The program is there to start, on the PATH or where its path says.
 pub fn installed(program: &str) -> bool {
     find(program).is_some()
 }

@@ -19,22 +19,14 @@ use super::{Ctx, Event};
 use crate::agents::Agents;
 use crate::palette::{Offer, finds};
 
-// How wide the list of worktrees on the right is.
 const PANEL: f32 = 420.;
 
-// A worktree as the list shows it: the folder, and how it stands as git last read it there.
 #[derive(Clone)]
 struct Tree {
     tree: Worktree,
-    // Read in its own folder: what changed there, and what is half done.
     repo: Option<Repo>,
 }
 
-// The folders checked out from the repository shown: the main one and those added with git
-// worktree, an agent's among them. Each shows its branch, what changed in it and how far it went
-// from the main branch, and the chat working in it, on a list on the right; the one
-// picked is set against the main branch in the middle, to review what was done there and merge
-// it.
 pub struct Worktrees {
     ctx: Ctx,
     root: Option<PathBuf>,
@@ -71,7 +63,6 @@ impl Worktrees {
         self.agents = Some(agents);
     }
 
-    // The chat whose folder is inside a worktree, the newest first.
     fn chat_in<'a>(&self, path: &Path, cx: &'a App) -> Option<&'a Chat> {
         let agents = self.agents.as_ref()?.read(cx);
         agents
@@ -81,7 +72,6 @@ impl Worktrees {
             .max_by_key(|chat| (chat.is_working(), chat.id()))
     }
 
-    // Whether an agent works in a worktree other than the main one.
     pub fn agent_working(&self, cx: &App) -> bool {
         self.trees
             .iter()
@@ -177,8 +167,6 @@ impl Worktrees {
         }
     }
 
-    // Where a new worktree goes: beside the repository, in a folder of its own named after it,
-    // so it is never inside the repository's own files.
     fn place(&self, branch: &str) -> Option<PathBuf> {
         let root = self.root.as_ref()?;
         let name = root.file_name()?.to_string_lossy().into_owned();
@@ -211,7 +199,6 @@ impl Worktrees {
                 .act(Op::AddWorktree { path, branch, from }, window, cx);
             return;
         }
-        // For an agent: once the worktree is there, a chat opens in it.
         let git = self.ctx.repos.read(cx).git();
         let ctx = self.ctx.clone();
         let op = Op::AddWorktree {

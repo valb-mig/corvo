@@ -34,11 +34,9 @@ fn run(dir: &Path, args: &[&str]) {
     );
 }
 
-// A repository with one commit holding a.rs and lib/b.rs.
 fn repo(name: &str) -> PathBuf {
     let dir = scratch(name);
     run(&dir, &["init", "-q"]);
-    // What corvo runs itself takes its identity from the repository.
     run(&dir, &["config", "user.name", "corvo"]);
     run(&dir, &["config", "user.email", "corvo@test"]);
     run(&dir, &["config", "commit.gpgsign", "false"]);
@@ -183,7 +181,6 @@ fn stages_one_hunk_of_a_file() {
     changed[1] = "line two".into();
     changed[18] = "line nineteen".into();
     fs::write(dir.join("a.rs"), changed.join("\n") + "\n").unwrap();
-    // The first hunk only, as the window cuts it out of the file's patch.
     let patch = GitCli
         .side_patch(&dir, &dir.join("a.rs"), Side::Unstaged)
         .unwrap();
@@ -242,7 +239,6 @@ fn reads_a_commit_its_patch_and_who_holds_it() {
     let a = detail.files.iter().find(|f| f.path == "a.rs").unwrap();
     assert_eq!(a.lines, Some((1, 1)));
     assert!(GitCli.show(&dir, "HEAD").unwrap().contains("+2"));
-    // The first commit has no parent to set against.
     let first = GitCli.detail(&dir, "HEAD~1").unwrap();
     assert_eq!(first.files.len(), 2);
     assert!(GitCli.show(&dir, "HEAD~1").unwrap().contains("+one"));

@@ -4,9 +4,6 @@ use gpui_kit::{
     App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, Styled as _, Window, px, rgb,
 };
 
-// The logos of languages, from Simple Icons (CC0; see assets/languages/NOTICE.md), drawn in their
-// brand color. A brand color too dark to see on a dark background is lifted.
-
 macro_rules! logo {
     ($file:literal) => {
         include_str!(concat!("../assets/languages/", $file, ".svg"))
@@ -44,7 +41,6 @@ const LOGOS: &[(&str, &str, u32)] = &[
 
 const DARK: f32 = 0.35;
 
-// The logo and brand color of a language, by the name corvo gives it.
 pub fn logo(name: &str) -> Option<(&'static str, u32)> {
     LOGOS
         .iter()
@@ -52,7 +48,6 @@ pub fn logo(name: &str) -> Option<(&'static str, u32)> {
         .map(|&(_, svg, hex)| (svg, hex))
 }
 
-// The brand color, lifted when too dark to see.
 pub fn tint(hex: u32) -> Hsla {
     let color: Hsla = rgb(hex).into();
     if color.l < DARK {

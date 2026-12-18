@@ -2,10 +2,8 @@ use std::time::Instant;
 
 use corvo_ui::motion::{Glides, Pan, Sight, TIME, ease};
 
-// A point of the graph, and a card there as it shows: where, and how opaque.
 type At = (f32, f32);
 type Shown = (At, f32);
-// A card to place: its key, where it goes, and the card it comes out of.
 type Sent = (&'static str, At, Option<At>);
 
 const HOLDER: At = (24., 100.);
@@ -17,8 +15,6 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
-// One frame placing the given cards, each with the card it comes out of: where each shows, and
-// how opaque, and whether any is still on its way.
 fn frame(glides: &mut Glides<&'static str>, cards: &[Sent], now: Instant) -> (Vec<Shown>, bool) {
     let shown = cards
         .iter()

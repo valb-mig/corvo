@@ -1,6 +1,3 @@
-// What the screens of the git window share: rows of files, names of refs, how far apart two
-// branches are, and a patch read off the main thread.
-
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,7 +12,6 @@ use gpui_kit::{
     Task, div, prelude::FluentBuilder as _, px,
 };
 
-// A line in the middle of an empty part of the window.
 pub fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .size_full()
@@ -29,7 +25,6 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The heading of a group in a list: its name in capitals, a count, and what acts on all of it.
 pub fn group(label: &str, count: usize, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -50,7 +45,6 @@ pub fn group(label: &str, count: usize, cx: &App) -> Div {
         .child(div().flex_1())
 }
 
-// A row of a list, picked or not.
 pub fn row(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     h_flex()
@@ -67,7 +61,6 @@ pub fn row(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
         .when(on, |row| row.bg(theme.secondary))
 }
 
-// The parts of a path inside a repository: the name, and the folder it is in.
 pub fn split(path: &str) -> (String, String) {
     match path.rsplit_once('/') {
         Some((dir, name)) => (name.to_owned(), dir.to_owned()),
@@ -75,7 +68,6 @@ pub fn split(path: &str) -> (String, String) {
     }
 }
 
-// A file's icon, its name in the color of its change, and its folder.
 pub fn file_label(path: &str, change: Change, cx: &App) -> Vec<AnyElement> {
     let theme = cx.theme();
     let (name, dir) = split(path);
@@ -97,7 +89,6 @@ pub fn file_label(path: &str, change: Change, cx: &App) -> Vec<AnyElement> {
     ]
 }
 
-// The lines a file gained and lost, small, in green and red.
 pub fn lines(added: usize, removed: usize, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -109,7 +100,6 @@ pub fn lines(added: usize, removed: usize, cx: &App) -> Div {
         .child(div().text_color(theme.red).child(format!("−{removed}")))
 }
 
-// A row for a file a commit, comparison or stash touched.
 pub fn stat_row(id: impl Into<ElementId>, file: &FileStat, on: bool, cx: &App) -> Stateful<Div> {
     let tail = match file.lines {
         Some((added, removed)) => lines(added, removed, cx).into_any_element(),
@@ -124,13 +114,11 @@ pub fn stat_row(id: impl Into<ElementId>, file: &FileStat, on: bool, cx: &App) -
         .child(tail)
 }
 
-// A name pointing at a commit, framed in the color of its kind.
 pub fn ref_pill(name: &RefName, cx: &App) -> AnyElement {
     let (color, filled) = ref_look(name, cx);
     pill(name.name(), color, filled, cx)
 }
 
-// A ref's pill that gives way when its row runs short of room, its name cut with `…`.
 pub fn ref_pill_fit(name: &RefName, cx: &App) -> AnyElement {
     let (color, filled) = ref_look(name, cx);
     framed(color, filled, cx)
@@ -139,7 +127,6 @@ pub fn ref_pill_fit(name: &RefName, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The color of a ref's pill, filled for HEAD.
 fn ref_look(name: &RefName, cx: &App) -> (Hsla, bool) {
     let theme = cx.theme();
     match name {
@@ -150,7 +137,6 @@ fn ref_look(name: &RefName, cx: &App) -> (Hsla, bool) {
     }
 }
 
-// A small framed name.
 pub fn pill(text: &str, color: Hsla, filled: bool, cx: &App) -> AnyElement {
     framed(color, filled, cx)
         .flex_shrink_0()
@@ -158,7 +144,6 @@ pub fn pill(text: &str, color: Hsla, filled: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The frame of a pill, with nothing in it yet.
 fn framed(color: Hsla, filled: bool, cx: &App) -> Div {
     let theme = cx.theme();
     div()
@@ -183,7 +168,6 @@ fn framed(color: Hsla, filled: bool, cx: &App) -> Div {
         })
 }
 
-// A soft rounded label: a state, as `merged` or `Conflicts with main`.
 pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .flex_shrink_0()
@@ -199,7 +183,6 @@ pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-// How far a branch went from another: ↑ what only it has, ↓ what it lacks.
 pub fn apart(ahead: usize, behind: usize, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -215,7 +198,6 @@ pub fn apart(ahead: usize, behind: usize, cx: &App) -> Div {
         })
 }
 
-// How long ago, in a sentence: `just now`, `5m ago`.
 pub fn ago_text(when: i64) -> String {
     match since(when).as_str() {
         "now" => "just now".to_owned(),
@@ -223,7 +205,6 @@ pub fn ago_text(when: i64) -> String {
     }
 }
 
-// How long ago, from seconds since the epoch: `now`, `5m`, `3h`, `2d`, `4w`.
 pub fn since(when: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -231,8 +212,6 @@ pub fn since(when: i64) -> String {
     ago(when.max(0) as u64, now)
 }
 
-// A patch shown in a diff, read off the main thread. Reading again what is already shown leaves
-// it as it is, scrolled where it was.
 pub struct PatchView {
     state: Entity<DiffState>,
     text: Option<String>,
@@ -254,7 +233,6 @@ impl PatchView {
         &self.state
     }
 
-    // The patch shown, as git wrote it.
     pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
@@ -313,8 +291,6 @@ impl PatchView {
     }
 }
 
-// Asks the dev for a name, as a new branch's or a tag's, in a dialog with a field. Nothing
-// typed keeps the dialog open.
 pub fn ask_name(
     title: impl Into<SharedString>,
     placeholder: impl Into<SharedString>,

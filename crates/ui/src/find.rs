@@ -13,13 +13,11 @@ use gpui_kit::{
 
 use crate::motion;
 
-// How wide the bar is, and its gap to the edges of the code it floats over.
 pub const WIDTH: f32 = 400.;
 const INSET: f32 = 8.;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-// A button that stays pressed while what it stands for is on, as matching case.
 pub fn toggle(
     id: impl Into<ElementId>,
     glyph: Glyph,
@@ -38,7 +36,6 @@ pub fn toggle(
         .on_click(move |_, window, cx| f(window, cx))
 }
 
-// A button with only an icon, small enough for a line of a field.
 pub fn icon(
     id: impl Into<ElementId>,
     glyph: Glyph,
@@ -55,22 +52,16 @@ pub fn icon(
         .on_click(move |_, window, cx| f(window, cx))
 }
 
-// A field as the bars of search have it: low, with what toggles how it matches at its end.
 pub fn field(state: &Entity<InputState>) -> Input {
     Input::new(state).small().focus_bordered(true).shadow_none()
 }
 
-// What the bar shows of the matches: where the current one is among them, or that there is none.
 pub enum Count {
-    // Nothing typed yet.
     Idle,
     At(usize, usize),
     None,
 }
 
-// The bar that finds in the open file, floating at the top right of the code: the query with
-// the case toggle at its end, where the current match is among them, the way to the one before
-// or after, and, opened by the chevron, a second line to replace them.
 #[derive(IntoElement)]
 pub struct FindBar {
     query: Entity<InputState>,
@@ -227,7 +218,6 @@ impl RenderOnce for FindBar {
             h_flex()
                 .gap_1()
                 .child(div().flex_1().min_w_0().child(field(&self.replace)))
-                // As wide as the count above, so both fields end on the same line.
                 .child(div().w(px(64.)).flex_shrink_0())
                 .child(icon(
                     "find-replace",
@@ -243,7 +233,6 @@ impl RenderOnce for FindBar {
                     found,
                     run(&self.on_replace_all),
                 ))
-                // The room the close button takes on the line above.
                 .child(div().w(px(22.)).flex_shrink_0())
         });
 

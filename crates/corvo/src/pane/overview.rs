@@ -23,33 +23,23 @@ use crate::home::tilde;
 use crate::repos::Repos;
 
 pub enum Event {
-    // A card of this project was clicked, or a file of it shown from the palette: it is the
-    // project in front now.
     Picked(PathBuf),
-    // Asked from a card's menu: link a folder to the workspace, or unlink a project.
     Link,
     Unlink(PathBuf),
-    // A file's card was clicked: open its code.
     Open(PathBuf),
-    // Asked from a folder's menu: a terminal in it.
     Terminal(PathBuf),
-    // The home changed in a way worth keeping: what is open or hidden, a card moved, a group.
     Arranged,
 }
 
-// What a click on a card does.
 #[derive(Clone)]
 enum Act {
     Isolate(Option<PathBuf>),
     Toggle(Node),
-    // A crowded folder shows all its files, or piles them back.
     Spread(PathBuf),
     Pile(PathBuf),
     Hide(Place, String),
-    // One hidden card back, or all of them.
     Show(Option<Place>),
     HideMany(Vec<(Place, String)>),
-    // Cards dragged, by their keys, to how far each is moved now.
     Move(Vec<(String, (f32, f32))>),
     Untangle,
     Group(Vec<String>),
@@ -61,44 +51,27 @@ enum Act {
     Leave(String),
 }
 
-// The home of the workspace: its projects, each opening like a folder, or one project as the
-// root, with any number of their folders open, as a tree read left to right. A click on a file
-// opens its code. Cards are known by a key that holds between runs: a folder or file by its path.
 pub struct Overview {
     bench: Entity<Workbench>,
     repos: Entity<Repos>,
-    // How much the folders of each project hold, by project, read off the main thread; a project
-    // read again while it is being read is read once more after.
     weights: HashMap<PathBuf, Weights>,
-    // The framework each project is built on, read with its weights; none for a project whose
-    // manifests name none.
     frameworks: HashMap<PathBuf, &'static str>,
     weighing: HashSet<PathBuf>,
     again: HashSet<PathBuf>,
     camera: Camera,
-    // Where the keys go while the home is in front, so Space held moves the graph.
     focus: FocusHandle,
-    // The card that can be hidden under each key, as last rendered.
     places: RefCell<HashMap<SharedString, (Place, String)>>,
-    // The group whose title is being typed in.
     naming: Option<(u64, Entity<field::State>, Subscription)>,
-    // How far the wheel turned each pile, by its key: 0 is its cover, then each of its files.
     turned: HashMap<SharedString, usize>,
-    // Counts the changes to what the cards show that the home keeps itself: weights, frameworks
-    // and piles turned.
     version: u64,
-    // The cards as last built, and from what. Moving the camera draws the graph again on each
-    // frame, and with many folders open building every card again is most of that frame.
     cards: Option<(Stamp, Cards)>,
 }
 
-// What the cards are built from, as versions of each: the same stamp builds the same cards.
 #[derive(Clone, Copy, PartialEq)]
 struct Stamp {
     atlas: u64,
     repos: u64,
     home: u64,
-    // The theme's colors of the changes in git, which tint the cards.
     tints: [Hsla; 4],
 }
 
@@ -123,7 +96,6 @@ impl Overview {
         }
     }
 
-    // The keys go to the home, the window's own keys still reaching the window around it.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.focus.focus(window, cx);
     }
@@ -134,7 +106,6 @@ impl Overview {
         self.weigh(projects.to_vec(), cx);
     }
 
-    // Reads again how much the folders of these projects hold, and what each is built on.
     fn weigh(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         for project in projects {
             if !self.weighing.insert(project.clone()) {
@@ -167,14 +138,11 @@ impl Overview {
         }
     }
 
-    // Files moved on disk: the folders above them are read again, and those down to a file
-    // that came or changed open, so it shows.
     pub fn uncover(&mut self, moved: &[Moved], cx: &mut Context<Self>) {
         let opened = self.bench.update(cx, |bench, _| bench.uncover(moved));
         if opened {
             cx.emit(Event::Arranged);
         }
-        // The projects where files moved hold more or less now.
         let projects = self.bench.read(cx).atlas().projects().to_vec();
         let touched: Vec<PathBuf> = projects
             .iter()
@@ -192,8 +160,6 @@ impl Overview {
         self.weigh(projects, cx);
     }
 
-    // A folder's size, `…` while its project is being weighed for the first time, with a `+`
-    // when the look stopped short of all it holds.
     fn size(&self, atlas: &Atlas, path: &Path) -> Option<SharedString> {
         let project = owner(path, atlas.projects())?;
         let Some(weights) = self.weights.get(project) else {
@@ -204,14 +170,10 @@ impl Overview {
         Some(format!("{}{more}", bytes(weight.bytes)).into())
     }
 
-    // Brings a file into sight on the home, as the palette finds it: its project open, the
-    // folders down to it open, and the camera gliding to its card, picked.
     pub fn reveal(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         match self.bench.update(cx, |bench, _| bench.show_on_home(path)) {
             Ok(true) => {
                 self.camera.look_at(id(path));
-                // Its project is the one in front, as when one of its cards is clicked: the
-                // status bar and the file tree follow it.
                 self.pick(path, cx);
                 cx.emit(Event::Arranged);
                 self.focus(window, cx);
@@ -222,8 +184,6 @@ impl Overview {
         }
     }
 
-    // Brings a project picked from the title bar into sight: with another one standing alone, it
-    // stands alone instead; the camera glides to its card.
     pub fn look_at(&mut self, project: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let alone = self.bench.read(cx).atlas().root().map(Path::to_path_buf);
         if alone.is_some_and(|root| root != project) {
@@ -233,7 +193,6 @@ impl Overview {
         cx.notify();
     }
 
-    // The project holding what was clicked comes in front.
     fn pick(&self, path: &Path, cx: &mut Context<Self>) {
         let project = owner(path, self.bench.read(cx).atlas().projects()).map(Path::to_path_buf);
         if let Some(project) = project {
@@ -241,13 +200,11 @@ impl Overview {
         }
     }
 
-    // A file's card was clicked: its project comes in front, and its code opens.
     fn open(&self, path: PathBuf, cx: &mut Context<Self>) {
         self.pick(&path, cx);
         cx.emit(Event::Open(path));
     }
 
-    // Every card back where the layout puts it, the whole graph centred in view; groups stay.
     pub fn reorganize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.camera.center();
         self.act(&Act::Untangle, window, cx);
@@ -307,7 +264,6 @@ impl Overview {
             self.pick(&clicked, cx);
         }
         self.report(done, window, cx);
-        // A new group opens its title to be named.
         if let Some(id) = made {
             self.name(id, window, cx);
         }
@@ -321,7 +277,6 @@ impl Overview {
         cx.notify();
     }
 
-    // Opens the title of a group to type its name in, all of it selected.
     fn name(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let atlas = self.bench.read(cx).atlas();
         let Some(name) = atlas
@@ -347,7 +302,6 @@ impl Overview {
         cx.notify();
     }
 
-    // The name typed in goes to the group; a blank one leaves it as it was.
     fn named(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, state, _)) = self.naming.take() else {
             return;
@@ -356,7 +310,6 @@ impl Overview {
         self.act(&Act::Rename(id, name), window, cx);
     }
 
-    // Hides the cards picked together, those that can be.
     fn hide_cards(&mut self, keys: &[SharedString], window: &mut Window, cx: &mut Context<Self>) {
         let places = self.places.borrow();
         let hidden = keys
@@ -367,7 +320,6 @@ impl Overview {
         self.act(&Act::HideMany(hidden), window, cx);
     }
 
-    // The linked projects, each a root opening like a folder, the others staying beside it.
     fn workspace(&self, atlas: &Atlas, view: &WeakEntity<Self>, cx: &App) -> Vec<Branch> {
         if atlas.projects().is_empty() {
             let link = view.clone();
@@ -404,7 +356,6 @@ impl Overview {
         projects
     }
 
-    // The isolated project, open, and clicking it goes back to all of them.
     fn project(&self, atlas: &Atlas, root: &Path, view: &WeakEntity<Self>, cx: &App) -> Branch {
         let node = Node::dir(root);
         let card = self.node_card(atlas, &node, true, Act::Isolate(None), view, cx);
@@ -413,8 +364,6 @@ impl Overview {
             .children(self.entries(atlas, root, view, cx))
     }
 
-    // What a folder holds, as shown: its folders, then its files changed in git, then the rest,
-    // each block a little apart; a crowded folder piles the rest until it is spread out.
     fn entries(&self, atlas: &Atlas, dir: &Path, view: &WeakEntity<Self>, cx: &App) -> Vec<Branch> {
         let children = atlas.children(dir).unwrap_or_default();
         if children.is_empty() {
@@ -453,9 +402,6 @@ impl Overview {
         branches
     }
 
-    // A pile of the files of one kind in a crowded folder, a Show all chip under it showing them
-    // all whatever it shows. The wheel turns it to each of its files and back to the cover, a
-    // click opening the file it shows; on the cover a click shows them all too.
     fn piled(&self, dir: &Path, pile: &Pile, view: &WeakEntity<Self>) -> Branch {
         let files = pile.files();
         let key = SharedString::from(format!("pile:{}:{}", dir.display(), pile.kind()));
@@ -499,7 +445,6 @@ impl Overview {
         Branch::new(card)
     }
 
-    // Turns a pile of `count` files by `by`, its cover counting as one more.
     fn turn(&mut self, key: SharedString, by: i32, count: usize, cx: &mut Context<Self>) {
         let at = self.turned.entry(key).or_default();
         let sides = count as i64 + 1;
@@ -508,7 +453,6 @@ impl Overview {
         cx.notify();
     }
 
-    // Only a folder opens on the home; a file opens in the code.
     fn node(&self, atlas: &Atlas, node: &Node, view: &WeakEntity<Self>, cx: &App) -> Branch {
         let path = node.path();
         let open = node.is_dir() && atlas.is_open(path);
@@ -532,12 +476,9 @@ impl Overview {
         let path = node.path();
         let name = node.name().to_owned();
         let mut card = Card::new(id(path), name.clone());
-        // A changed file stands out with a fill; a folder takes the color of what changed in it.
         if let Some(change) = self.repos.read(cx).change_of(path) {
             card = card.tint(tint(change, cx), !node.is_dir());
         }
-        // A project shows the framework it is built on in place of the folder, with its name
-        // beside it when there is no logo for it.
         let framework = self.frameworks.get(path).copied();
         if let Some(framework) = framework {
             card = card.icon(move |size| FrameworkIcon::new(framework).size(size));
@@ -555,7 +496,6 @@ impl Overview {
             }
             card = folder_menu(card, atlas, path, view);
         } else {
-            // A click opens the file's code.
             let (opener, file) = (view.clone(), path.to_path_buf());
             let card = card
                 .icon(move |size| FileIcon::new(name.clone()).size(size))
@@ -578,7 +518,6 @@ impl Overview {
         card.action("Hide", Glyph::EyeOff, run(Act::Hide(place, name), view))
     }
 
-    // A card in a group can be taken out of it.
     fn grouped(&self, card: Card, atlas: &Atlas, view: &WeakEntity<Self>) -> Card {
         if atlas.group_of(card.id()).is_none() {
             return card;
@@ -587,7 +526,6 @@ impl Overview {
         card.action("Remove from group", Glyph::LogOut, run(act, view))
     }
 
-    // A group as the graph draws it, with its title open to typing while it is being named.
     fn group(&self, group: &Group, view: &WeakEntity<Self>) -> graph::Group {
         let id = group.id();
         let collapsed = group.is_collapsed();
@@ -703,7 +641,6 @@ fn clicks(card: Card, act: Act, view: &WeakEntity<Overview>) -> Card {
     card.on_click(run(act, view))
 }
 
-// The chip at the end of a crowded folder spread out, which piles its files back.
 fn fold(dir: &Path, count: usize, view: &WeakEntity<Overview>) -> Branch {
     let card = Card::new(
         format!("fold:{}", dir.display()),
@@ -724,7 +661,6 @@ fn unlinkable(card: Card, project: &Path, view: &WeakEntity<Overview>) -> Card {
     })
 }
 
-// Neither hidden itself nor in a hidden group.
 fn shown(atlas: &Atlas, place: Place, key: &str) -> bool {
     !atlas.is_hidden(&place) && !atlas.is_veiled(key)
 }
@@ -736,11 +672,8 @@ fn note(under: &Path, text: &str) -> Branch {
     Branch::new(card)
 }
 
-// How many characters of a path a folder's card shows.
 const PATH: usize = 30;
 
-// Where a folder is, as its card shows it: a project by its whole path, any other folder from
-// its project's name down, cut at the front when too long.
 fn whereabouts(atlas: &Atlas, path: &Path) -> String {
     let shown = match owner(path, atlas.projects()) {
         Some(project) if project != path => {
@@ -756,15 +689,12 @@ fn whereabouts(atlas: &Atlas, path: &Path) -> String {
     path::tail(&shown, PATH)
 }
 
-// The path from the project down, none for the project itself.
 fn relative(atlas: &Atlas, path: &Path) -> Option<String> {
     let project = owner(path, atlas.projects())?;
     let rest = path.strip_prefix(project).ok()?;
     (!rest.as_os_str().is_empty()).then(|| rest.display().to_string())
 }
 
-// What a right click on a folder offers before hiding it, in two menus: Copy, its path in full
-// or from its project; Open, the folder in the file manager or a terminal in it.
 fn folder_menu(card: Card, atlas: &Atlas, path: &Path, view: &WeakEntity<Overview>) -> Card {
     let (shown, inside) = (path.to_path_buf(), path.to_path_buf());
     let view = view.clone();
@@ -780,8 +710,6 @@ fn folder_menu(card: Card, atlas: &Atlas, path: &Path, view: &WeakEntity<Overvie
     card.submenu(copies(atlas, path)).submenu(open).separator()
 }
 
-// What a right click on a file offers before hiding it: Copy, as for a folder, and Open, its
-// folder in the file manager with it picked there.
 fn file_menu(card: Card, atlas: &Atlas, path: &Path) -> Card {
     let file = path.to_path_buf();
     let open = Submenu::new("Open", Glyph::FolderOpen).entry(
@@ -794,7 +722,6 @@ fn file_menu(card: Card, atlas: &Atlas, path: &Path) -> Card {
     card.submenu(copies(atlas, path)).submenu(open).separator()
 }
 
-// The path in full, and from the project down when it is inside one.
 fn copies(atlas: &Atlas, path: &Path) -> Submenu {
     let full = path.display().to_string();
     let copies = Submenu::new("Copy", Glyph::Copy).entry("Path", Glyph::Copy, move |window, cx| {
