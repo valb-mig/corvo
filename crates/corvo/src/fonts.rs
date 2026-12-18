@@ -14,13 +14,10 @@ const OURS: [(&str, &str); 2] = [
 // The ones corvo set itself, because the environment it started in had none of them.
 static SET: OnceLock<Vec<&'static str>> = OnceLock::new();
 
-// Puts corvo's values where the dev set none; what the dev set wins. The environment is shared by
-// every thread and nothing guards it, so this runs first thing in main, before there are others.
 pub fn set() {
     let mut set = Vec::new();
     for (var, value) in OURS {
-        if std::env::var_os(var).is_none() {
-            // SAFETY: called first in main, while this is the only thread.
+        if std::env::var_os(var).is_none_or(|value| value.is_empty()) {
             unsafe { std::env::set_var(var, value) };
             set.push(var);
         }
