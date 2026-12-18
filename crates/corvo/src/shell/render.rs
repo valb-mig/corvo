@@ -372,6 +372,9 @@ impl Render for Shell {
         if let Some(item) = self.scripts_item(cx) {
             status = status.item(item);
         }
+        if let Some(item) = self.debug_item(cx) {
+            status = status.item(item);
+        }
         let front = self.bench.read(cx).project().map(Path::to_path_buf);
         let framework = front
             .as_deref()
@@ -419,6 +422,9 @@ impl Render for Shell {
             .on_action(cx.listener(Self::on_show_terminal))
             .on_action(cx.listener(Self::on_open_palette))
             .on_action(cx.listener(Self::on_open_commands))
+            .on_action(cx.listener(Self::on_start_debug))
+            .on_action(cx.listener(Self::on_restart_debug))
+            .on_action(cx.listener(Self::on_stop_debug))
             .on_action(cx.listener(Self::on_toggle_panel))
             .on_action(cx.listener(Self::on_dismiss))
             .size_full()

@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod button;
 pub mod crumbs;
+pub mod debug;
 pub mod drawer;
 pub mod dropdown;
 pub mod editor;

@@ -293,7 +293,7 @@ impl JsonChats {
     }
 
     pub fn config() -> io::Result<Self> {
-        Ok(Self::new(crate::store::config_dir()?.join("chats")))
+        Ok(Self::new(crate::profile::dir()?.join("chats")))
     }
 
     pub fn count(&self, workspace: Uuid) -> io::Result<usize> {

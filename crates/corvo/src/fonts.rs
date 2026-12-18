@@ -10,7 +10,7 @@ static SET: OnceLock<Vec<&'static str>> = OnceLock::new();
 pub fn set() {
     let mut set = Vec::new();
     for (var, value) in OURS {
-        if std::env::var_os(var).is_none() {
+        if std::env::var_os(var).is_none_or(|value| value.is_empty()) {
             unsafe { std::env::set_var(var, value) };
             set.push(var);
         }

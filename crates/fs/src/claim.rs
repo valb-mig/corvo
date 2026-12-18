@@ -19,7 +19,7 @@ impl Claims {
     }
 
     pub fn config() -> io::Result<Self> {
-        Ok(Self::new(crate::store::config_dir()?.join("locks")))
+        Ok(Self::new(crate::profile::dir()?.join("locks")))
     }
 
     pub fn claim(&self, id: Uuid) -> io::Result<Option<Claim>> {
