@@ -7,12 +7,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 const WAIT: Duration = Duration::from_secs(10);
 
 fn sh() -> (Terminal, UnboundedReceiver<Event>) {
-    let launch = Launch {
-        cwd: std::env::temp_dir(),
-        program: Some(("sh".to_owned(), Vec::new())),
-        size: Size::new(80, 24),
-        hide: Vec::new(),
-    };
+    let launch = Launch::program(std::env::temp_dir(), "sh", &[], Size::new(80, 24));
     Terminal::spawn(launch).expect("sh starts")
 }
 
@@ -54,18 +49,24 @@ fn what_is_typed_runs_and_shows() {
 
 #[test]
 fn what_is_hidden_reaches_the_program_empty() {
-    let launch = Launch {
-        cwd: std::env::temp_dir(),
-        program: Some(("sh".to_owned(), Vec::new())),
-        size: Size::new(80, 24),
-        hide: Vec::new(),
-    }
-    .without(&["HOME"]);
+    let launch =
+        Launch::program(std::env::temp_dir(), "sh", &[], Size::new(80, 24)).without(&["HOME"]);
     let (terminal, _events) = Terminal::spawn(launch).expect("sh starts");
 
     terminal.type_line("echo \"home=[$HOME]\"", true);
 
     until(&terminal, shows("home=[]"));
+}
+
+#[test]
+fn what_is_given_reaches_the_program() {
+    let launch = Launch::program(std::env::temp_dir(), "sh", &[], Size::new(80, 24))
+        .with("CORVO_GIVEN", "yes");
+    let (terminal, _events) = Terminal::spawn(launch).expect("sh starts");
+
+    terminal.type_line("echo \"given=[$CORVO_GIVEN]\"", true);
+
+    until(&terminal, shows("given=[yes]"));
 }
 
 #[test]
@@ -83,12 +84,7 @@ fn a_line_left_typed_does_not_run() {
 
 #[test]
 fn lines_left_typed_do_not_run() {
-    let launch = Launch {
-        cwd: std::env::temp_dir(),
-        program: Some(("bash".to_owned(), vec!["--norc".to_owned()])),
-        size: Size::new(80, 24),
-        hide: Vec::new(),
-    };
+    let launch = Launch::program(std::env::temp_dir(), "bash", &["--norc"], Size::new(80, 24));
     let (terminal, _events) = Terminal::spawn(launch).expect("bash starts");
 
     terminal.type_line("echo $((1 + 1))\necho $((2 + 2))", false);

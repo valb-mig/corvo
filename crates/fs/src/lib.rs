@@ -2,6 +2,7 @@ mod chats;
 mod claim;
 mod ignored;
 mod options;
+pub mod profile;
 mod search;
 mod settings;
 mod store;
@@ -45,6 +46,12 @@ fn walk(root: &Path) -> WalkBuilder {
 
 impl Fs for LocalFs {
     fn list(&self, dir: &Path) -> io::Result<Vec<Node>> {
+        let mut nodes = self.all(dir)?;
+        nodes.retain(|node| !node.is_ignored());
+        Ok(nodes)
+    }
+
+    fn all(&self, dir: &Path) -> io::Result<Vec<Node>> {
         let rules = ignored::rules(dir);
         let mut nodes = Vec::new();
         for entry in std::fs::read_dir(dir)? {
@@ -54,15 +61,14 @@ impl Fs for LocalFs {
             }
             let kind = entry.file_type()?;
             let path = entry.path();
-            if rules.ignores(&path, kind.is_dir()) {
-                continue;
-            }
+            let ignored = rules.ignores(&path, kind.is_dir());
             let dir = kind.is_dir() || (kind.is_symlink() && path.is_dir());
-            nodes.push(if dir {
+            let node = if dir {
                 Node::dir(path)
             } else {
                 Node::file(path)
-            });
+            };
+            nodes.push(node.ignored(ignored));
         }
         Ok(nodes)
     }

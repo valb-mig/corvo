@@ -102,7 +102,7 @@ impl JsonOptions {
     }
 
     pub fn config() -> io::Result<Self> {
-        Ok(Self::new(crate::store::config_dir()?.join("agents.json")))
+        Ok(Self::new(crate::profile::dir()?.join("agents.json")))
     }
 }
 

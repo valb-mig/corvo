@@ -196,18 +196,8 @@ impl JsonStore {
     }
 
     pub fn config() -> io::Result<Self> {
-        Ok(Self::new(config_dir()?.join("workspaces.json")))
+        Ok(Self::new(crate::profile::dir()?.join("workspaces.json")))
     }
-}
-
-pub(crate) fn config_dir() -> io::Result<PathBuf> {
-    let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => std::env::home_dir()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?
-            .join(".config"),
-    };
-    Ok(base.join("corvo"))
 }
 
 impl Store for JsonStore {

@@ -83,6 +83,7 @@ pub struct Launch {
     pub program: Option<(String, Vec<String>)>,
     pub size: Size,
     pub hide: Vec<String>,
+    pub vars: Vec<(String, String)>,
 }
 
 impl Launch {
@@ -92,11 +93,25 @@ impl Launch {
             program: None,
             size,
             hide: Vec::new(),
+            vars: Vec::new(),
+        }
+    }
+
+    pub fn program(cwd: impl Into<PathBuf>, program: &str, args: &[&str], size: Size) -> Self {
+        let args = args.iter().map(|arg| (*arg).to_owned()).collect();
+        Self {
+            program: Some((program.to_owned(), args)),
+            ..Self::shell(cwd, size)
         }
     }
 
     pub fn without(mut self, vars: &[&str]) -> Self {
         self.hide.extend(vars.iter().map(|var| (*var).to_owned()));
+        self
+    }
+
+    pub fn with(mut self, var: &str, value: impl Into<String>) -> Self {
+        self.vars.push((var.to_owned(), value.into()));
         self
     }
 }
@@ -233,7 +248,7 @@ impl Terminal {
                 .map(|(program, args)| Shell::new(program, args)),
             working_directory: Some(launch.cwd.clone()),
             drain_on_exit: true,
-            env: env(&launch.hide),
+            env: env(&launch.hide, &launch.vars),
         };
         let pty = tty::new(&options, launch.size.window(), 0)?;
         let pid = pty.child().id();
@@ -524,7 +539,7 @@ fn side(half: Half) -> Side {
     }
 }
 
-fn env(hide: &[String]) -> HashMap<String, String> {
+fn env(hide: &[String], vars: &[(String, String)]) -> HashMap<String, String> {
     let term = if terminfo("alacritty") {
         "alacritty"
     } else {
@@ -539,6 +554,7 @@ fn env(hide: &[String]) -> HashMap<String, String> {
     ])
     .into_iter()
     .chain(hide.iter().map(|var| (var.clone(), String::new())))
+    .chain(vars.iter().cloned())
     .collect()
 }
 
