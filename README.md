@@ -132,22 +132,23 @@ Optional. corvo lists the ones it can't find under an alert, each with a way to 
 
 ## Keys
 
-| Keys                           | Action                                        |
-| ------------------------------ | --------------------------------------------- |
-| `Ctrl+Shift+E`                 | Code window                                   |
-| `Ctrl+Shift+G`                 | Git window                                    |
-| `Ctrl+Shift+C`                 | Chat window                                   |
-| `Ctrl+Shift+J`                 | Terminal window                               |
-| `Ctrl+K`                       | Palette of the window in front                |
-| `Ctrl+Shift+P`                 | corvo's palette: workspaces, projects, windows, commands |
-| `Ctrl+B`                       | Toggle the side panel                         |
-| `Ctrl+Shift+F`                 | Search the project's files                    |
-| `Ctrl+S`                       | Save                                          |
-| `Ctrl+Z` / `Ctrl+Y`            | Undo / redo                                   |
-| `Ctrl+Space`                   | Completion                                    |
-| `F12`                          | Go to definition                              |
-| `Ctrl+Shift+Plus` / `Minus`    | Code font a pixel bigger / smaller            |
-| `Escape`                       | Dismiss                                       |
+| Keys                                | Action                                                   |
+| ----------------------------------- | -------------------------------------------------------- |
+| `Ctrl+Shift+E`                      | Code window                                              |
+| `Ctrl+Shift+G`                      | Git window                                               |
+| `Ctrl+Shift+C`                      | Chat window                                              |
+| `Ctrl+Shift+J`                      | Terminal window                                          |
+| `Ctrl+K`                            | Palette of the window in front                           |
+| `Ctrl+Shift+P`                      | corvo's palette: workspaces, projects, windows, commands |
+| `Ctrl+B`                            | Toggle the side panel                                    |
+| `Ctrl+Shift+F`                      | Search the project's files                               |
+| `Ctrl+S`                            | Save                                                     |
+| `Ctrl+Z` / `Ctrl+Y`                 | Undo / redo                                              |
+| `Ctrl+Space`                        | Completion                                               |
+| `F12`                               | Go to definition                                         |
+| `Ctrl+Shift+Plus` / `Minus`         | Code font a pixel bigger / smaller                       |
+| `F5` / `Ctrl+Shift+F5` / `Shift+F5` | Debug corvo: start / rebuild and restart / stop          |
+| `Escape`                            | Dismiss                                                  |
 
 On the list of workspaces: `Ctrl+N` makes one, `F2` renames, `Delete` removes.
 
@@ -174,6 +175,20 @@ just sweep    # drop build artifacts untouched for two weeks (needs cargo-sweep)
 The `just` recipes clean `target/` on their own when `rustc` changes. CI runs `rustfmt --check`
 and `just check` on every push to `main` and every pull request. Clippy's lints are denied in the
 workspace manifest too, so a bare `cargo clippy` holds the same line.
+
+### Debugging corvo in corvo
+
+With corvo's own repository in front, or a worktree of it, `F5` (or **Debug** in the status bar,
+or `Ctrl+Shift+P`) builds it with `cargo build -p corvo` into that checkout's `target/` and opens
+the build in a second corvo. The build and what the second corvo prints show in a terminal named
+`corvo debug`; the status bar tells whether it builds, runs, failed to build or crashed, and a
+click on it opens that terminal. `Ctrl+Shift+F5` rebuilds and restarts it, `Shift+F5` stops it,
+and closing the first corvo or its workspace stops it too.
+
+The second corvo has an orange status bar and a `debug` badge in its title bar. It keeps its things
+in `corvo-debug/`, beside `corvo/`, so it opens the same workspaces without the locks of the first
+one and leaves its chats alone: its `workspaces.json` and `settings.json` start as copies of the
+first one's, and its chats start empty.
 
 ### Crates
 

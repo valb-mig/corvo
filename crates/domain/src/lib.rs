@@ -35,6 +35,7 @@ mod weight;
 mod workbench;
 mod workspace;
 
+pub mod debug;
 pub mod keymap;
 pub mod port;
 pub mod server;

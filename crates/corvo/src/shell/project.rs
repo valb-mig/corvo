@@ -153,8 +153,6 @@ impl Shell {
         .detach();
     }
 
-    // Counts the languages of the project in front off the main thread, and reads what it is made
-    // of, showing what was read before meanwhile.
     pub(super) fn weigh(&mut self, cx: &mut Context<Self>) {
         self.restack(cx);
         let Some(root) = self.bench.read(cx).project().map(Path::to_path_buf) else {
@@ -162,11 +160,17 @@ impl Shell {
         };
         let task = cx.background_executor().spawn({
             let root = root.clone();
-            async move { (languages(&LocalFs, &root), anatomy(&LocalFs, &root)) }
+            async move {
+                let corvo = crate::debug::is_corvo(&root);
+                (languages(&LocalFs, &root), anatomy(&LocalFs, &root), corvo)
+            }
         });
         cx.spawn(async move |this, cx| {
-            let (shares, anatomy) = task.await;
+            let (shares, anatomy, corvo) = task.await;
             this.update(cx, |this, cx| {
+                if corvo {
+                    this.corvos.insert(root.clone());
+                }
                 this.tongues.insert(root.clone(), shares);
                 this.anatomies.insert(root, anatomy);
                 this.restack(cx);

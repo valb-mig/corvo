@@ -104,6 +104,8 @@ impl Shell {
             project: self.bench.read(cx).project(),
             front: self.in_front(cx),
             keymap: &keymap,
+            debuggable: self.debug_root(cx).is_some(),
+            debug: self.terminals.read(cx).debugged().map(|(_, stage)| stage),
         };
         palette::corvo(&cx.entity().downgrade(), of, &query)
     }

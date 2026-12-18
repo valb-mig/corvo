@@ -60,8 +60,13 @@ impl RenderOnce for TitleBar {
         let up = pressed.clone();
         let close = self.on_close;
 
-        // The sides take the same room, so the title sits in the window's middle.
-        let mut buttons = h_flex().flex_1().h_full().justify_end().gap_1().px_2();
+        let mut buttons = h_flex()
+            .flex_1()
+            .h_full()
+            .justify_end()
+            .gap_1()
+            .px_2()
+            .children(crate::debug::on(cx).then(|| badge(cx)));
         if controls.minimize {
             buttons = buttons.child(
                 Button::ghost("window:minimize")
@@ -135,4 +140,17 @@ impl RenderOnce for TitleBar {
             })))
             .child(buttons)
     }
+}
+
+fn badge(cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    div()
+        .mr_2()
+        .px_2()
+        .rounded_full()
+        .bg(crate::debug::tint())
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.foreground)
+        .child("debug")
 }

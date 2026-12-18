@@ -1,9 +1,11 @@
 use std::cell::Cell as Slot;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use corvo_domain::Script;
+use corvo_domain::debug::{Next, Stage};
 use corvo_terminal::{Event as Note, Launch, Mods, Pick, Size, Terminal, encode};
 use corvo_ui::drawer::{self, Drawer};
 use corvo_ui::{field, notice};
@@ -21,6 +23,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px,
 };
 
+use crate::debug;
 use crate::pane::dock::Project;
 use crate::pane::screen::{self, Inset, Layout};
 
@@ -51,10 +54,13 @@ struct Tab {
     _events: Task<()>,
 }
 
-// The terminals of the workspace in a window over the home: the screen of the one picked, and the
-// list of them in a panel on its right, opened and closed with ctrl-b or the button of
-// the window's bar, with a button for a new one. It takes turns with the code, the chats and git
-// over the home. A terminal goes when its shell ends, or when the dev closes it.
+struct Run {
+    tab: u64,
+    root: PathBuf,
+    profile: PathBuf,
+    stage: Stage,
+}
+
 pub struct Terminals {
     project: Project,
     tabs: Vec<Tab>,
@@ -68,6 +74,7 @@ pub struct Terminals {
     selecting: bool,
     // What the wheel turned short of a line.
     wheel: f32,
+    debug: Option<Run>,
 }
 
 impl Terminals {
@@ -83,6 +90,7 @@ impl Terminals {
             renaming: None,
             selecting: false,
             wheel: 0.,
+            debug: None,
         }
     }
 
@@ -113,20 +121,101 @@ impl Terminals {
         }
     }
 
-    // The terminals, each with its id, name and what tells it apart.
     pub fn list(&self) -> Vec<(u64, String, String)> {
         self.tabs
             .iter()
-            .map(|tab| (tab.id, tab.name.clone(), detail(tab, tab.session.running())))
+            .map(|tab| (tab.id, tab.name.clone(), detail(tab, self.doing(tab))))
             .collect()
     }
 
-    // What runs in front of a shell, by terminal: the name of the terminal and of the program.
     pub fn running(&self) -> Vec<(String, String)> {
         self.tabs
             .iter()
-            .filter_map(|tab| Some((tab.name.clone(), tab.session.running()?)))
+            .filter_map(|tab| Some((tab.name.clone(), self.doing(tab)?)))
             .collect()
+    }
+
+    fn doing(&self, tab: &Tab) -> Option<String> {
+        tab.session.running().or_else(|| {
+            self.debug
+                .as_ref()
+                .filter(|run| run.tab == tab.id)
+                .and_then(|run| run.stage.program())
+                .map(str::to_owned)
+        })
+    }
+
+    pub fn debugged(&self) -> Option<(&Path, Stage)> {
+        self.debug
+            .as_ref()
+            .map(|run| (run.root.as_path(), run.stage))
+    }
+
+    pub fn debug(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let profile = match corvo_fs::profile::debug() {
+            Ok(profile) => profile,
+            Err(err) => {
+                notice::error(format!("Debug profile: {err}"), window, cx);
+                return;
+            }
+        };
+        self.halt(cx);
+        match self.add(
+            debug::build(root, self.size()),
+            "corvo debug".to_owned(),
+            cx,
+        ) {
+            Ok((tab, _)) => {
+                self.debug = Some(Run {
+                    tab,
+                    root: root.to_path_buf(),
+                    profile,
+                    stage: Stage::Building,
+                });
+            }
+            Err(err) => notice::error(format!("Debug: {err}"), window, cx),
+        }
+    }
+
+    pub fn halt(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.debug.take() {
+            self.close(run.tab, cx);
+        }
+    }
+
+    pub fn show_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.debug.as_ref().map(|run| run.tab) {
+            self.show(tab, window, cx);
+        }
+    }
+
+    fn ended(&mut self, code: Option<i32>, cx: &mut Context<Self>) {
+        let size = self.size();
+        let Some(run) = self.debug.as_mut() else {
+            return;
+        };
+        let tab = run.tab;
+        match run.stage.exited(code) {
+            Next::Run => {
+                let launch = debug::run(&run.root, &run.profile, size);
+                match self.spawn(tab, launch, cx) {
+                    Ok((session, events)) => {
+                        if let Some(open) = self.tabs.iter_mut().find(|open| open.id == tab) {
+                            open.session = session;
+                            open._events = events;
+                        }
+                    }
+                    Err(_) => {
+                        if let Some(run) = self.debug.as_mut() {
+                            run.stage = Stage::Crashed;
+                        }
+                    }
+                }
+            }
+            Next::Keep => {}
+            Next::Close => self.halt(cx),
+        }
+        cx.notify();
     }
 
     // Opened with none, a terminal starts in the project in front.
@@ -189,7 +278,6 @@ impl Terminals {
         }
     }
 
-    // Starts the dev's shell in a folder, the project in front by default, and shows it.
     fn open(
         &mut self,
         cwd: Option<PathBuf>,
@@ -198,22 +286,49 @@ impl Terminals {
         cx: &mut Context<Self>,
     ) -> Option<Arc<Terminal>> {
         let cwd = cwd.unwrap_or_else(|| (self.project)(cx));
-        let size = self.size();
-        let launch = Launch::shell(cwd, size).without(crate::fonts::own());
-        let (session, mut events) = match Terminal::spawn(launch) {
-            Ok(started) => started,
+        let launch = Launch::shell(cwd, self.size())
+            .without(crate::fonts::own())
+            .without(&debug::HIDDEN);
+        match self.add(launch, name.unwrap_or_else(shell), cx) {
+            Ok((_, session)) => Some(session),
             Err(err) => {
                 notice::error(format!("Terminal: {err}"), window, cx);
-                return None;
+                None
             }
-        };
-        let session = Arc::new(session);
+        }
+    }
+
+    fn add(
+        &mut self,
+        launch: Launch,
+        name: String,
+        cx: &mut Context<Self>,
+    ) -> io::Result<(u64, Arc<Terminal>)> {
         let id = self.next;
+        let (session, events) = self.spawn(id, launch, cx)?;
         self.next += 1;
-        let name = self.unique(name.unwrap_or_else(shell));
+        let name = self.unique(name);
+        self.tabs.push(Tab {
+            id,
+            name,
+            title: None,
+            session: session.clone(),
+            _events: events,
+        });
+        self.shown = Some(id);
+        cx.notify();
+        Ok((id, session))
+    }
+
+    fn spawn(
+        &self,
+        id: u64,
+        launch: Launch,
+        cx: &mut Context<Self>,
+    ) -> io::Result<(Arc<Terminal>, Task<()>)> {
+        let (session, mut events) = Terminal::spawn(launch)?;
         let task = cx.spawn(async move |this, cx| {
             while let Some(note) = events.next().await {
-                // What piled up while the screen was drawn goes in one go.
                 let mut notes = vec![note];
                 while let Ok(note) = events.try_recv() {
                     notes.push(note);
@@ -226,16 +341,7 @@ impl Terminals {
                 }
             }
         });
-        self.tabs.push(Tab {
-            id,
-            name,
-            title: None,
-            session: session.clone(),
-            _events: task,
-        });
-        self.shown = Some(id);
-        cx.notify();
-        Some(session)
+        Ok((Arc::new(session), task))
     }
 
     // The size the screen was last painted at, for a new terminal to start at.
@@ -269,8 +375,12 @@ impl Terminals {
                     }
                 }
                 Note::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-                Note::Exited(_) => {
-                    self.close(id, cx);
+                Note::Exited(code) => {
+                    if self.debug.as_ref().is_some_and(|run| run.tab == id) {
+                        self.ended(code, cx);
+                    } else {
+                        self.close(id, cx);
+                    }
                     return;
                 }
             }
@@ -278,11 +388,13 @@ impl Terminals {
         cx.notify();
     }
 
-    // Closes a terminal, hanging up on its shell; the one next to it shows in its place.
     pub fn close(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(at) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        if self.debug.as_ref().is_some_and(|run| run.tab == id) {
+            self.debug = None;
+        }
         self.tabs.remove(at);
         if self
             .renaming
@@ -517,7 +629,7 @@ impl Terminals {
         let theme = cx.theme();
         let id = tab.id;
         let on = Some(id) == self.shown;
-        let running = tab.session.running();
+        let running = self.doing(tab);
         let name: AnyElement = match self.renaming.as_ref().filter(|(which, _, _)| *which == id) {
             Some((_, state, _)) => Input::new(state).xsmall().into_any_element(),
             None => div()

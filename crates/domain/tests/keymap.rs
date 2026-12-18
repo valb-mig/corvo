@@ -180,3 +180,14 @@ fn keys_read_as_the_dev_reads_them() {
     assert_eq!(keymap::shown("f12"), "F12");
     assert_eq!(keymap::shown("ctrl-k ctrl-s"), "Ctrl+K Ctrl+S");
 }
+
+#[test]
+fn f5_debugs_corvo_as_an_editor_debugs_a_program() {
+    let keymap = Keymap::default();
+    assert_eq!(keymap.chord_of(Command::StartDebug), Some("f5"));
+    assert_eq!(
+        keymap.chord_of(Command::RestartDebug),
+        Some("ctrl-shift-f5")
+    );
+    assert_eq!(keymap.chord_of(Command::StopDebug), Some("shift-f5"));
+}
