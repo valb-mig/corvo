@@ -5,7 +5,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
-    Anchor, AnyElement, AnyView, App, ElementId, IntoElement, ParentElement as _, RenderOnce,
+    Anchor, AnyElement, AnyView, App, ElementId, Hsla, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window,
 };
 
@@ -33,6 +33,11 @@ impl StatusBar {
 impl RenderOnce for StatusBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let (ground, ink) = if crate::debug::on(cx) {
+            (crate::debug::tint(), theme.foreground)
+        } else {
+            (theme.sidebar, theme.muted_foreground)
+        };
         h_flex()
             .flex_shrink_0()
             .h_7()
@@ -40,9 +45,9 @@ impl RenderOnce for StatusBar {
             .gap_1()
             .border_t_1()
             .border_color(theme.border)
-            .bg(theme.sidebar)
+            .bg(ground)
             .text_xs()
-            .text_color(theme.muted_foreground)
+            .text_color(ink)
             .children(self.items)
     }
 }
@@ -132,6 +137,8 @@ pub struct Action {
     glyph: Glyph,
     label: Option<SharedString>,
     tip: SharedString,
+    tint: Option<Hsla>,
+    children: Vec<AnyElement>,
     on_click: Option<Handler>,
 }
 
@@ -142,8 +149,20 @@ impl Action {
             glyph,
             label: None,
             tip: tip.into(),
+            tint: None,
+            children: Vec::new(),
             on_click: None,
         }
+    }
+
+    pub fn tint(mut self, tint: Hsla) -> Self {
+        self.tint = Some(tint);
+        self
+    }
+
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -163,6 +182,10 @@ impl RenderOnce for Action {
         if let Some(label) = self.label {
             button = button.label(label);
         }
+        if let Some(tint) = self.tint {
+            button = button.text_color(tint);
+        }
+        button = button.children(self.children);
         if let Some(f) = self.on_click {
             button = button.on_click(move |_, window, cx| f(window, cx));
         }

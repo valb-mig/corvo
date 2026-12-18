@@ -1,6 +1,7 @@
 mod agents;
 mod assist;
 mod attach;
+mod debug;
 mod fonts;
 mod frame;
 mod home;
@@ -36,11 +37,17 @@ fn main() -> anyhow::Result<()> {
             corvo_ui::editor::init();
             corvo_ui::keys::bind(&Keymap::default(), cx);
             pane::terminals::init(cx);
+            let title = if debug::on() {
+                corvo_ui::debug::mark(cx);
+                "corvo [debug]"
+            } else {
+                "corvo"
+            };
 
             let options = WindowOptions {
                 app_id: Some("corvo".into()),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("corvo".into()),
+                    title: Some(title.into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),

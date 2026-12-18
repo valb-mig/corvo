@@ -30,4 +30,7 @@ pub enum Command {
     GitConflicts,
     GitPreviousRepo,
     GitNextRepo,
+    StartDebug,
+    RestartDebug,
+    StopDebug,
 }

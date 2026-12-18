@@ -2,9 +2,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use corvo_domain::debug::Stage;
 use corvo_domain::keymap::{self, Command, Keymap};
 use corvo_domain::{Doc, Front, Script, Uuid, Workbench, ago};
-use corvo_ui::keys::{FindInFiles, GrowCode, ShrinkCode, TogglePanel};
+use corvo_ui::keys::{
+    FindInFiles, GrowCode, RestartDebug, ShrinkCode, StartDebug, StopDebug, TogglePanel,
+};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::{Action, App, Entity, SharedString, WeakEntity, Window};
 
@@ -63,6 +66,8 @@ pub struct Corvo<'a> {
     pub project: Option<&'a Path>,
     pub front: Front,
     pub keymap: &'a Keymap,
+    pub debuggable: bool,
+    pub debug: Option<Stage>,
 }
 
 pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
@@ -136,7 +141,7 @@ pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
         })
         .detail("Action"),
     );
-    let actions: [(Glyph, &str, Command, MakeAction); 4] = [
+    let mut actions: Vec<(Glyph, &str, Command, MakeAction)> = vec![
         (Glyph::Search, "Find in files", Command::FindInFiles, || {
             Box::new(FindInFiles)
         }),
@@ -159,6 +164,9 @@ pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
             || Box::new(ShrinkCode),
         ),
     ];
+    if of.debuggable {
+        actions.extend(debugs(of.debug));
+    }
     for (glyph, label, command, action) in actions {
         offers.push(
             Offer::new(glyph, label, move |window, cx| {
@@ -173,6 +181,33 @@ pub fn corvo(shell: &WeakEntity<Shell>, of: Corvo, query: &str) -> Vec<Offer> {
         has(&words, &format!("{} {detail}", offer.label).to_lowercase())
     });
     offers
+}
+
+fn debugs(stage: Option<Stage>) -> Vec<(Glyph, &'static str, Command, MakeAction)> {
+    let live = stage.and_then(Stage::program).is_some();
+    let mut debugs: Vec<(Glyph, &'static str, Command, MakeAction)> = Vec::new();
+    if !live {
+        debugs.push((Glyph::BugPlay, "Debug corvo", Command::StartDebug, || {
+            Box::new(StartDebug)
+        }));
+    }
+    if stage.is_some() {
+        debugs.push((
+            Glyph::RotateCcw,
+            "Rebuild and restart the debugged corvo",
+            Command::RestartDebug,
+            || Box::new(RestartDebug),
+        ));
+    }
+    if live {
+        debugs.push((
+            Glyph::CircleStop,
+            "Stop the debugged corvo",
+            Command::StopDebug,
+            || Box::new(StopDebug),
+        ));
+    }
+    debugs
 }
 
 pub fn finds(query: &str, text: &str) -> bool {
