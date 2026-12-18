@@ -2,6 +2,7 @@ use corvo_domain::{Profile, mix};
 use corvo_ui::button::Button;
 use corvo_ui::field;
 use corvo_ui::language_icon::LanguageIcon;
+use corvo_ui::legend;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -137,13 +138,6 @@ impl Home {
     }
 
     fn hints(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let muted = cx.theme().muted_foreground;
-        let hint = |keys: &[&str], what: &'static str, cx: &Context<Self>| {
-            h_flex()
-                .gap_1()
-                .children(keys.iter().map(|key| kbd(key, cx)))
-                .child(div().text_color(muted).child(what))
-        };
         h_flex()
             .flex_wrap()
             .gap_3()
@@ -151,28 +145,9 @@ impl Home {
             .pt_2()
             .pb_3()
             .text_xs()
-            .child(hint(&["↑", "↓"], "select", cx))
-            .child(hint(&["↵"], "open", cx))
-            .child(hint(&["F2"], "rename", cx))
-            .child(hint(&["Ctrl", "N"], "new", cx))
+            .child(legend::hint(&["↑", "↓"], "select", cx))
+            .child(legend::hint(&["↵"], "open", cx))
+            .child(legend::hint(&["F2"], "rename", cx))
+            .child(legend::hint(&["Ctrl", "N"], "new", cx))
     }
-}
-
-pub(super) fn kbd(key: &str, cx: &Context<Home>) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    div()
-        .min_w(px(18.))
-        .h(px(18.))
-        .px_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.secondary)
-        .text_color(theme.muted_foreground)
-        .font_family(theme.mono_font_family.clone())
-        .text_size(px(10.5))
-        .child(key.to_owned())
 }

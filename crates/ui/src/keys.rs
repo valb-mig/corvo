@@ -37,11 +37,16 @@ actions!(
         StartDebug,
         RestartDebug,
         StopDebug,
-        EditQueued
+        EditQueued,
+        DropCommand
     ]
 );
 
 pub const QUEUE: &str = "AgentQueue";
+
+pub const COMMANDS: &str = "AgentCommands";
+
+pub const PICKED: &str = "AgentCommand";
 
 pub const WORKSPACES: &str = "Workspaces";
 
@@ -55,6 +60,17 @@ pub fn bind(keymap: &Keymap, cx: &mut App) {
         "up",
         EditQueued,
         Some(&format!("{QUEUE} > Input")),
+    ));
+    let menu = format!("{COMMANDS} > Input");
+    bindings.push(KeyBinding::new("up", PickPrevious, Some(&menu)));
+    bindings.push(KeyBinding::new("down", PickNext, Some(&menu)));
+    bindings.push(KeyBinding::new("tab", OpenPicked, Some(&menu)));
+    bindings.push(KeyBinding::new("enter", OpenPicked, Some(&menu)));
+    bindings.push(KeyBinding::new("escape", Dismiss, Some(&menu)));
+    bindings.push(KeyBinding::new(
+        "backspace",
+        DropCommand,
+        Some(&format!("{PICKED} > Input")),
     ));
     bindings.push(KeyBinding::new(
         "ctrl-enter",

@@ -438,7 +438,8 @@ impl Render for Shell {
                             .cached(StyleRefinement::default().size_full())
                     }))
                     .children(overlay)
-                    .child(self.dock.clone()),
+                    .child(self.dock.clone())
+                    .children((!self.scene.is(Over::Chat)).then(|| self.sides.clone())),
             )
             .child(status)
     }

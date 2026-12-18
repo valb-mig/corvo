@@ -2,9 +2,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use corvo_domain::{Chat, Choice, Draft, End, Message, Pick};
+use corvo_domain::{Chat, Choice, Command, Draft, End, Message, Pick, Reply};
 use corvo_ui::agent::AgentLogo;
-use corvo_ui::keys::{EditQueued, QUEUE};
+use corvo_ui::keys::{
+    COMMANDS, Dismiss, DropCommand, EditQueued, OpenPicked, PICKED, PickNext, PickPrevious, QUEUE,
+};
 use corvo_ui::spinner::Spinner;
 use corvo_ui::{field, notice};
 use gpui_kit::assets::IconName as Glyph;
@@ -15,7 +17,7 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Axis, Context, Entity, EventEmitter, ExternalPaths,
+    AnyElement, App, AppContext as _, Axis, Context, Div, Entity, EventEmitter, ExternalPaths,
     FontWeight, Hsla, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString,
     Styled as _, Subscription, Task, Window, div, prelude::*, px,
 };
@@ -23,6 +25,7 @@ use gpui_kit::{
 use crate::agents::{Agents, Note, now};
 use crate::attach::{self, Attached};
 use crate::pane::chats::ChatWindow;
+use crate::pane::commands;
 
 pub type Project = Rc<dyn Fn(&App) -> PathBuf>;
 
@@ -48,6 +51,9 @@ pub struct Dock {
     aside: f32,
     chats: Entity<ChatWindow>,
     hint: SharedString,
+    picked: usize,
+    side: bool,
+    closed: bool,
     _subs: Vec<Subscription>,
     _tick: Task<()>,
 }
@@ -102,6 +108,9 @@ impl Dock {
             aside: 0.,
             chats,
             hint: SharedString::default(),
+            picked: 0,
+            side: false,
+            closed: false,
             _subs: subs,
             _tick: tick,
         };
@@ -117,6 +126,8 @@ impl Dock {
         self._saving = None;
         self.keep_draft(cx);
         self.shown = active;
+        self.side = false;
+        self.closed = false;
         let (text, images) = match active {
             Some(id) => {
                 let draft = self.agents.read(cx).draft(id).cloned().unwrap_or_default();
@@ -307,7 +318,7 @@ impl Dock {
     ) {
         let field::Event::PressEnter { secondary, shift } = event else {
             if let field::Event::Change = event {
-                self.keep_draft_soon(window, cx);
+                self.changed(window, cx);
             }
             return;
         };
@@ -316,13 +327,16 @@ impl Dock {
         }
         let now = *secondary;
         let text = self.field.read(cx).value().to_string();
+        let side = self.side;
         if text.trim().is_empty() && self.images.is_empty() {
             return;
         }
         let project = (self.project)(cx);
         let images = self.images.clone();
         let sent = self.agents.update(cx, |agents, cx| {
-            if now {
+            if side {
+                agents.ask_aside(&text, &images, &project, cx)
+            } else if now {
                 agents.interrupt(&text, &images, &project, cx)
             } else {
                 agents.send(&text, &images, &project, cx)
@@ -330,9 +344,59 @@ impl Dock {
         });
         if sent {
             self.images.clear();
+            self.side = false;
             self.field
                 .update(cx, |field, cx| field.set_value("", window, cx));
         }
+    }
+
+    fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picked = 0;
+        self.closed = false;
+        let text = self.field.read(cx).value();
+        if let Some(rest) = commands::asked(&text) {
+            let rest = rest.to_owned();
+            self.side = true;
+            self.field
+                .update(cx, |field, cx| field.set_value(rest, window, cx));
+        }
+        self.keep_draft_soon(window, cx);
+        cx.notify();
+    }
+
+    fn commands(&self, text: &str, cx: &App) -> Vec<Command> {
+        match commands::typed(text) {
+            Some(typed) if !self.closed => {
+                commands::matching(typed, self.agents.read(cx).commands())
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value();
+        let count = self.commands(&text, cx).len();
+        if count > 0 {
+            self.picked = (self.picked as isize + by).rem_euclid(count as isize) as usize;
+            cx.notify();
+        }
+    }
+
+    fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value();
+        let Some(item) = self.commands(&text, cx).into_iter().nth(ix) else {
+            return;
+        };
+        let text = if item.name == commands::SIDE {
+            self.side = true;
+            String::new()
+        } else {
+            format!("/{} ", item.name)
+        };
+        self.field
+            .update(cx, |field, cx| field.set_value(text, window, cx));
+        self.focus(window, cx);
+        cx.notify();
     }
 
     fn attach(
@@ -461,98 +525,7 @@ impl Dock {
             ))
             .child(div().min_w_0().truncate().child(said(ask)));
 
-        let (lead_el, verb, detail, time, tint): (AnyElement, String, String, Option<u64>, Hsla) =
-            match reply.end() {
-                None if chat.is_waiting() => (
-                    dot(theme.warning).into_any_element(),
-                    "Waiting for you".to_owned(),
-                    reply
-                        .asking()
-                        .map(|step| one_line(step.title()))
-                        .unwrap_or_default(),
-                    None,
-                    theme.warning,
-                ),
-                None => {
-                    let current = reply.current().filter(|_| !agents.is_thinking(chat.id()));
-                    (
-                        Spinner::new().into_any_element(),
-                        current.map_or("Thinking".to_owned(), |step| one_line(step.title())),
-                        current
-                            .and_then(|step| step.target())
-                            .map(|target| one_line(&relative(target, chat)))
-                            .unwrap_or_default(),
-                        Some(now().saturating_sub(reply.started())),
-                        theme.foreground,
-                    )
-                }
-                Some(_) if let Some(step) = chat.background().next() => (
-                    Spinner::new().into_any_element(),
-                    "In the background".to_owned(),
-                    one_line(step.target().unwrap_or(step.title())),
-                    None,
-                    theme.foreground,
-                ),
-                Some(End::Done) => (
-                    Icon::new(Glyph::Check)
-                        .size(px(12.))
-                        .text_color(theme.success)
-                        .into_any_element(),
-                    "Done".to_owned(),
-                    reply.summary(),
-                    Some(reply.secs()),
-                    theme.muted_foreground,
-                ),
-                Some(End::Stopped) => (
-                    Icon::new(Glyph::Square)
-                        .size(px(11.))
-                        .text_color(theme.muted_foreground)
-                        .into_any_element(),
-                    "Stopped".to_owned(),
-                    String::new(),
-                    Some(reply.secs()),
-                    theme.muted_foreground,
-                ),
-                Some(End::Failed(why)) => (
-                    Icon::new(Glyph::CircleAlert)
-                        .size(px(12.))
-                        .text_color(theme.danger)
-                        .into_any_element(),
-                    "Failed".to_owned(),
-                    one_line(why),
-                    None,
-                    theme.danger,
-                ),
-            };
-        let now_line = h_flex()
-            .gap_2()
-            .min_w_0()
-            .child(lead(lead_el))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .max_w(gpui_kit::relative(0.6))
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(tint)
-                    .child(verb),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family("monospace")
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(detail),
-            )
-            .child(div().flex_1())
-            .children(time.map(|secs| {
-                div()
-                    .flex_shrink_0()
-                    .text_color(theme.muted_foreground)
-                    .child(clock(secs))
-            }));
+        let now_line = progress(chat, reply, agents.is_thinking(chat.id()), cx);
         Some(
             v_flex()
                 .px_3()
@@ -608,7 +581,15 @@ impl Dock {
 impl Render for Dock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let agents = self.agents.read(cx);
-        let hint: SharedString = format!("Ask {}…", agents.agent_name(agents.agent())).into();
+        let continues = agents.active().is_some_and(Chat::is_side);
+        let pill = self.side || continues;
+        let hint: SharedString = if self.side {
+            "Ask on the side. The agent keeps working.".into()
+        } else if continues {
+            "Ask more on the side…".into()
+        } else {
+            format!("Ask {}…", agents.agent_name(agents.agent())).into()
+        };
         if hint != self.hint {
             self.hint = hint.clone();
             self.field
@@ -700,14 +681,64 @@ impl Render for Dock {
                 .read(cx)
                 .active()
                 .is_some_and(|chat| !chat.queued().is_empty());
-        let writing = div()
+        let text = self.field.read(cx).value();
+        let items = self.commands(&text, cx);
+        let menu = !items.is_empty();
+        let empty = text.is_empty();
+        let context = [
+            (can_edit_queued, QUEUE),
+            (menu, COMMANDS),
+            (self.side && empty, PICKED),
+        ]
+        .into_iter()
+        .filter_map(|(on, context)| on.then_some(context))
+        .collect::<Vec<_>>()
+        .join(" ");
+        let writing = h_flex()
+            .items_start()
             .px(px(7.))
             .pt(px(4.))
-            .when(can_edit_queued, |this| this.key_context(QUEUE))
+            .when(!context.is_empty(), |this| {
+                this.key_context(context.as_str())
+            })
             .on_action(cx.listener(|this, _: &EditQueued, window, cx| {
                 this.edit_queued(window, cx);
             }))
-            .child(field);
+            .on_action(cx.listener(|this, _: &DropCommand, _, cx| {
+                this.side = false;
+                cx.notify();
+            }))
+            .when(menu, |this| {
+                this.on_action(cx.listener(|this, _: &PickPrevious, _, cx| this.step(-1, cx)))
+                    .on_action(cx.listener(|this, _: &PickNext, _, cx| this.step(1, cx)))
+                    .on_action(cx.listener(|this, _: &OpenPicked, window, cx| {
+                        this.choose(this.picked, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
+                        this.closed = true;
+                        cx.notify();
+                    }))
+            })
+            .children(pill.then(|| div().mt(px(5.)).ml(px(6.)).child(commands::pill(cx))))
+            .child(div().flex_1().min_w_0().child(field));
+        let agents = self.agents.read(cx);
+        let menu = menu.then(|| {
+            let view = cx.entity().downgrade();
+            let pick: commands::Pick = Rc::new(move |ix, window, cx| {
+                view.update(cx, |this, cx| this.choose(ix, window, cx)).ok();
+            });
+            let typed = commands::typed(&text).unwrap_or_default();
+            let agent = agents.agent();
+            commands::menu(
+                &items,
+                self.picked.min(items.len() - 1),
+                typed,
+                agent,
+                &agents.agent_name(agent),
+                pick,
+                cx,
+            )
+        });
         let tools = h_flex()
             .px(px(7.))
             .pb(px(6.))
@@ -775,7 +806,13 @@ impl Render for Dock {
             .right_0()
             .bottom(px(20.))
             .child(div().flex_1())
-            .child(v_flex().w(px(WIDTH)).children(latest).child(bar))
+            .child(
+                v_flex()
+                    .w(px(WIDTH))
+                    .children(latest)
+                    .children(menu)
+                    .child(bar),
+            )
             .child(div().flex_1().min_w(px(self.aside + CLEAR)))
     }
 }
@@ -1127,7 +1164,103 @@ pub fn one_line(text: &str) -> String {
     format!("{cut}…")
 }
 
-fn said(message: &Message) -> String {
+pub fn progress(chat: &Chat, reply: &Reply, thinking: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (lead_el, verb, detail, time, tint): (AnyElement, String, String, Option<u64>, Hsla) =
+        match reply.end() {
+            None if chat.is_waiting() => (
+                dot(theme.warning).into_any_element(),
+                "Waiting for you".to_owned(),
+                reply
+                    .asking()
+                    .map(|step| one_line(step.title()))
+                    .unwrap_or_default(),
+                None,
+                theme.warning,
+            ),
+            None => {
+                let current = reply.current().filter(|_| !thinking);
+                (
+                    Spinner::new().into_any_element(),
+                    current.map_or("Thinking".to_owned(), |step| one_line(step.title())),
+                    current
+                        .and_then(|step| step.target())
+                        .map(|target| one_line(&relative(target, chat)))
+                        .unwrap_or_default(),
+                    Some(now().saturating_sub(reply.started())),
+                    theme.foreground,
+                )
+            }
+            Some(_) if let Some(step) = chat.background().next() => (
+                Spinner::new().into_any_element(),
+                "In the background".to_owned(),
+                one_line(step.target().unwrap_or(step.title())),
+                None,
+                theme.foreground,
+            ),
+            Some(End::Done) => (
+                Icon::new(Glyph::Check)
+                    .size(px(12.))
+                    .text_color(theme.success)
+                    .into_any_element(),
+                "Done".to_owned(),
+                reply.summary(),
+                Some(reply.secs()),
+                theme.muted_foreground,
+            ),
+            Some(End::Stopped) => (
+                Icon::new(Glyph::Square)
+                    .size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .into_any_element(),
+                "Stopped".to_owned(),
+                String::new(),
+                Some(reply.secs()),
+                theme.muted_foreground,
+            ),
+            Some(End::Failed(why)) => (
+                Icon::new(Glyph::CircleAlert)
+                    .size(px(12.))
+                    .text_color(theme.danger)
+                    .into_any_element(),
+                "Failed".to_owned(),
+                one_line(why),
+                None,
+                theme.danger,
+            ),
+        };
+    h_flex()
+        .gap_2()
+        .min_w_0()
+        .child(lead(lead_el))
+        .child(
+            div()
+                .flex_shrink_0()
+                .max_w(gpui_kit::relative(0.6))
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tint)
+                .child(verb),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_family("monospace")
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(detail),
+        )
+        .child(div().flex_1())
+        .children(time.map(|secs| {
+            div()
+                .flex_shrink_0()
+                .text_color(theme.muted_foreground)
+                .child(clock(secs))
+        }))
+}
+
+pub fn said(message: &Message) -> String {
     let text = one_line(&message.text);
     let images = match message.images.len() {
         0 => return text,

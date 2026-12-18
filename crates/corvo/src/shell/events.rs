@@ -17,6 +17,7 @@ use crate::pane::git::{self, GitWindow};
 use crate::pane::missing::{self, Missing};
 use crate::pane::overview::{self, Overview};
 use crate::pane::scripts::{self, Scripts};
+use crate::pane::sides::{self, Sides};
 use crate::repos::{self, Repos};
 
 use super::Shell;
@@ -209,6 +210,20 @@ impl Shell {
     ) {
         match event {
             dock::Event::Chat => self.toggle_chat(window, cx),
+        }
+    }
+
+    pub(super) fn on_sides(
+        &mut self,
+        _: &Entity<Sides>,
+        event: &sides::Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let sides::Event::Open(id) = event;
+        self.chats.update(cx, |chats, cx| chats.pick(*id, cx));
+        if !self.scene.is(Over::Chat) {
+            self.toggle_chat(window, cx);
         }
     }
 

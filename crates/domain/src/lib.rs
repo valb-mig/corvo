@@ -40,7 +40,7 @@ pub mod keymap;
 pub mod port;
 pub mod server;
 
-pub use agent::{AgentSpec, Choice, Options, Pick, agents};
+pub use agent::{AgentSpec, Choice, Command, Options, Pick, agents};
 pub use anatomy::{Anatomy, anatomy};
 pub use arrangement::{Arrangement, Group, Mark};
 pub use atlas::{Atlas, Place, stack};

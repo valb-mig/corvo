@@ -417,3 +417,81 @@ fn a_command_left_in_the_background_ends_after_the_turn_and_the_agent_goes_on() 
     assert_eq!(text, "build done");
     assert!(matches!(next(&mut events), Event::Idle { chat: 1 }));
 }
+
+fn told(events: &mut UnboundedReceiver<Event>) -> String {
+    loop {
+        if let Event::Text { text, .. } = next(events) {
+            return text;
+        }
+    }
+}
+
+#[test]
+fn a_side_question_forks_the_session_and_asks_in_plan_mode() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "main");
+    assert_eq!(told(&mut events), "echo: main");
+    hub.aside(
+        2,
+        "fake",
+        &project(),
+        Some("s1"),
+        Some("Dev: main\n\n".into()),
+    );
+    hub.prompt(2, "why?");
+    let session = loop {
+        if let Event::Ready {
+            chat: 2, session, ..
+        } = next(&mut events)
+        {
+            break session;
+        }
+    };
+    assert_eq!(session, "f2");
+    assert_eq!(
+        told(&mut events),
+        "echo (plan): why?",
+        "a fork needs no telling"
+    );
+}
+
+#[test]
+fn a_side_question_on_an_agent_without_forks_is_told_the_conversation() {
+    let (hub, mut events) = fake(&["--no-fork"]);
+    hub.aside(
+        2,
+        "fake",
+        &project(),
+        Some("s9"),
+        Some("Dev: main\n\n".into()),
+    );
+    hub.prompt(2, "why?");
+    let text = told(&mut events);
+    assert!(
+        text.starts_with("echo (plan): ") && text.contains("Dev: main") && text.ends_with("why?")
+    );
+}
+
+#[test]
+fn a_side_question_of_a_chat_without_a_session_still_asks_in_plan_mode() {
+    let (hub, mut events) = hub();
+    hub.aside(2, "fake", &project(), None, Some("Dev: main\n\n".into()));
+    hub.prompt(2, "why?");
+    let text = told(&mut events);
+    assert!(text.starts_with("echo (plan): ") && text.ends_with("why?"));
+}
+
+#[test]
+fn the_agent_says_which_commands_it_takes() {
+    let (hub, mut events) = fake(&["--commands"]);
+    hub.open(1, "fake", &project(), None, None);
+    let commands = loop {
+        if let Event::Commands { chat: 1, commands } = next(&mut events) {
+            break commands;
+        }
+    };
+    assert_eq!(commands[0].name, "compact");
+    assert_eq!(commands[0].hint.as_deref(), Some("instructions"));
+    assert_eq!(commands[1].hint, None);
+}

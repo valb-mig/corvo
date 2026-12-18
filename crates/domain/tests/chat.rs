@@ -360,6 +360,30 @@ fn archiving_or_deleting_the_picked_chat_moves_on() {
     assert_eq!(store.0.borrow().len(), 1);
 }
 
+#[test]
+fn a_side_question_hangs_under_its_chat_and_leaves_it_picked() {
+    let store = Memory::default();
+    let mut chats = Chats::load(Uuid::from_u128(1), Box::new(store.clone())).unwrap();
+    let main = chats.create("claude", &PathBuf::from("/p"), 100);
+    chats.active_mut().unwrap().ask("um", 100);
+    let side = chats.aside(main, 200).unwrap();
+    chats.get_mut(side).unwrap().ask("e isso?", 200);
+    chats.save(side).unwrap();
+
+    assert_eq!(chats.active_id(), Some(main));
+    assert_eq!(chats.get(side).unwrap().agent(), "claude");
+    assert_eq!(chats.get(side).unwrap().parent(), Some(main));
+    assert!(chats.aside(99, 200).is_none());
+
+    chats.save(main).unwrap();
+    let again = Chats::load(Uuid::from_u128(1), Box::new(store)).unwrap();
+    assert_eq!(
+        again.active_id(),
+        Some(main),
+        "a side question is never the one picked"
+    );
+}
+
 fn read(id: &str, path: &str) -> Step {
     let mut step = Step::new(id, StepKind::Read, format!("Read {path}"));
     step.set_target(Some(path.to_owned()));

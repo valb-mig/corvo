@@ -1,5 +1,6 @@
 pub mod chats;
 pub mod code;
+pub mod commands;
 pub mod dock;
 pub mod files;
 pub mod finds;
@@ -9,6 +10,7 @@ pub mod missing;
 pub mod overview;
 pub mod screen;
 pub mod scripts;
+pub mod sides;
 pub mod stack;
 pub mod terminals;
 

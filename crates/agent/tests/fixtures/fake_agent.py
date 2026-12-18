@@ -4,8 +4,11 @@ import sys
 state = {"model": "opus", "effort": "high"}
 images = "--images" in sys.argv
 loads = "--no-load" not in sys.argv
+forks = "--no-fork" not in sys.argv
+commands = "--commands" in sys.argv
 sessions = 0
 known = set()
+modes = {}
 terminals = False
 
 
@@ -46,6 +49,7 @@ MODES = {
     "availableModes": [
         {"id": "default", "name": "Default"},
         {"id": "bypassPermissions", "name": "Bypass Permissions"},
+        {"id": "plan", "name": "Plan"},
     ],
 }
 
@@ -69,7 +73,8 @@ def prompt(id, params):
     for block in blocks:
         if block["type"] == "image":
             text += " [%s %d]" % (block["mimeType"], len(block["data"]))
-    update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "echo: " + text}})
+    said = "echo (plan): " if modes.get(session) == "plan" else "echo: "
+    update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said + text}})
     if "ask" in text:
         update(session, {
             "sessionUpdate": "tool_call",
@@ -143,11 +148,24 @@ while True:
     params = msg.get("params") or {}
     if method == "initialize":
         terminals = ((params.get("clientCapabilities") or {}).get("_meta") or {}).get("terminal_output") is True
-        send({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": loads, "promptCapabilities": {"image": images}}}})
+        can = {"loadSession": loads, "promptCapabilities": {"image": images}}
+        if forks:
+            can["sessionCapabilities"] = {"fork": {}}
+        send({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": can}})
     elif method == "session/new":
         sessions += 1
         known.add("s%d" % sessions)
         send({"id": id, "result": {"sessionId": "s%d" % sessions, "configOptions": config(), "modes": MODES}})
+        if commands:
+            update("s%d" % sessions, {"sessionUpdate": "available_commands_update", "availableCommands": [
+                {"name": "compact", "description": "Clear the history but keep a summary", "input": {"hint": "instructions"}},
+                {"name": "init", "description": "Write a CLAUDE.md"},
+            ]})
+    elif method == "session/fork":
+        sessions += 1
+        fork = "f%d" % sessions
+        known.add(fork)
+        send({"id": id, "result": {"sessionId": fork, "configOptions": config(), "modes": MODES}})
     elif method == "session/load":
         if params["sessionId"] == "lost":
             send({"id": id, "error": {"code": -32000, "message": "no such session"}})
@@ -159,6 +177,7 @@ while True:
         state[params["configId"]] = params["value"]
         send({"id": id, "result": {"configOptions": config()}})
     elif method == "session/set_mode":
+        modes[params["sessionId"]] = params["modeId"]
         send({"id": id, "result": {}})
     elif method == "session/prompt":
         prompt(id, params)

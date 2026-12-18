@@ -25,7 +25,10 @@ impl Chats {
             items,
             active: None,
         };
-        let first = chats.list().find(|chat| !chat.is_archived()).map(Chat::id);
+        let first = chats
+            .list()
+            .find(|chat| !chat.is_archived() && !chat.is_side())
+            .map(Chat::id);
         chats.active = first;
         Ok(chats)
     }
@@ -83,10 +86,18 @@ impl Chats {
     pub fn create(&mut self, agent: &str, project: &Path, now: u64) -> u64 {
         self.items
             .retain(|chat| chat.turns() > 0 || Some(chat.id()) != self.active);
-        let id = self.items.iter().map(Chat::id).max().unwrap_or(0) + 1;
+        let id = self.next_id();
         self.items.push(Chat::new(id, agent, project, now));
         self.active = Some(id);
         id
+    }
+
+    pub fn aside(&mut self, parent: u64, now: u64) -> Option<u64> {
+        let from = self.get(parent)?;
+        let chat = Chat::new(self.next_id(), from.agent(), from.project(), now).under(Some(parent));
+        let id = chat.id();
+        self.items.push(chat);
+        Some(id)
     }
 
     pub fn rename(&mut self, id: u64, title: &str) -> io::Result<()> {
@@ -147,8 +158,12 @@ impl Chats {
     fn move_on(&mut self, from: u64) {
         let next = self
             .list()
-            .find(|chat| chat.id() != from && !chat.is_archived())
+            .find(|chat| chat.id() != from && !chat.is_archived() && !chat.is_side())
             .map(Chat::id);
         self.active = next;
+    }
+
+    fn next_id(&self) -> u64 {
+        self.items.iter().map(Chat::id).max().unwrap_or(0) + 1
     }
 }
