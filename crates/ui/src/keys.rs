@@ -34,6 +34,9 @@ actions!(
         GitConflicts,
         GitPreviousRepo,
         GitNextRepo,
+        StartDebug,
+        RestartDebug,
+        StopDebug,
         EditQueued
     ]
 );
@@ -107,6 +110,9 @@ fn action(command: Command) -> Box<dyn Action> {
         Command::GitConflicts => Box::new(GitConflicts),
         Command::GitPreviousRepo => Box::new(GitPreviousRepo),
         Command::GitNextRepo => Box::new(GitNextRepo),
+        Command::StartDebug => Box::new(StartDebug),
+        Command::RestartDebug => Box::new(RestartDebug),
+        Command::StopDebug => Box::new(StopDebug),
     }
 }
 

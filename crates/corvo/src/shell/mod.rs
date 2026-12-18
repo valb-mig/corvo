@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,6 +35,7 @@ use crate::pane::stack::Stack;
 use crate::pane::terminals::Terminals;
 use crate::repos::Repos;
 
+mod debug;
 mod events;
 mod palettes;
 mod project;
@@ -74,6 +75,7 @@ pub struct Shell {
     tongues: HashMap<PathBuf, Vec<Share>>,
     // What each project is made of past its languages, read with them.
     anatomies: HashMap<PathBuf, Anatomy>,
+    corvos: HashSet<PathBuf>,
     stack: Entity<Stack>,
     stacking: bool,
     // The language servers the code asked for and did not find, listed under the alert at the
@@ -281,6 +283,7 @@ impl Shell {
             hiding: false,
             tongues: HashMap::new(),
             anatomies: HashMap::new(),
+            corvos: HashSet::new(),
             stack,
             stacking: false,
             missing,

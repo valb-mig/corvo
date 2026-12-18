@@ -24,7 +24,7 @@ impl Claims {
     }
 
     pub fn config() -> io::Result<Self> {
-        Ok(Self::new(crate::store::config_dir()?.join("locks")))
+        Ok(Self::new(crate::profile::dir()?.join("locks")))
     }
 
     // The workspace held for this corvo, or None while another holds it. The lock is on the open

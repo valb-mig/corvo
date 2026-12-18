@@ -51,4 +51,7 @@ pub enum Command {
     // In the git window: shows the repository above or below in the workspace's list.
     GitPreviousRepo,
     GitNextRepo,
+    StartDebug,
+    RestartDebug,
+    StopDebug,
 }
