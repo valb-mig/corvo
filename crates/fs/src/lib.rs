@@ -2,6 +2,7 @@ mod chats;
 mod claim;
 mod ignored;
 mod options;
+pub mod profile;
 mod search;
 mod settings;
 mod store;

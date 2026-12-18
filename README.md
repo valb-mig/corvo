@@ -162,6 +162,8 @@ Under `$XDG_CONFIG_HOME/corvo`, or `~/.config/corvo`:
 | `agents.json`     | What each agent offers, kept between runs |
 | `chats/`          | Chats, drafts and their images           |
 
+`CORVO_CONFIG_DIR` puts all of it in another folder.
+
 ## Development
 
 ```sh
