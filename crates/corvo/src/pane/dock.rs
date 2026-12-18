@@ -387,7 +387,7 @@ impl Dock {
         let Some(item) = self.commands(&text, cx).into_iter().nth(ix) else {
             return;
         };
-        let text = if item.name == commands::SIDE {
+        let text = if item.name == commands::FORK {
             self.side = true;
             String::new()
         } else {

@@ -11,7 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 
-pub const SIDE: &str = "btw";
+pub const FORK: &str = "fork";
 
 pub type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -22,7 +22,7 @@ pub fn typed(text: &str) -> Option<&str> {
 
 pub fn asked(text: &str) -> Option<&str> {
     text.strip_prefix('/')?
-        .strip_prefix(SIDE)
+        .strip_prefix(FORK)
         .filter(|rest| rest.starts_with(char::is_whitespace))
         .map(str::trim_start)
 }
@@ -33,16 +33,16 @@ pub fn matching(typed: &str, agent: &[Command]) -> Vec<Command> {
             .is_some_and(|head| head.eq_ignore_ascii_case(typed))
     };
     let own = Command {
-        name: SIDE.to_owned(),
-        description: "Ask on the side. The agent keeps working and the main chat stays as it is."
+        name: FORK.to_owned(),
+        description: "Fork this chat to ask on the side. The agent keeps working and the main chat stays as it is."
             .to_owned(),
         hint: Some("question".to_owned()),
     };
     let theirs = agent
         .iter()
-        .filter(|command| command.name != SIDE && fits(&command.name))
+        .filter(|command| command.name != FORK && fits(&command.name))
         .cloned();
-    fits(SIDE)
+    fits(FORK)
         .then_some(own)
         .into_iter()
         .chain(theirs)
@@ -62,7 +62,7 @@ pub fn menu(
     let mut rows: Vec<AnyElement> = Vec::new();
     let mut group = None;
     for (ix, item) in items.iter().enumerate() {
-        let own = item.name == SIDE;
+        let own = item.name == FORK;
         if group != Some(own) {
             group = Some(own);
             let label = if own {
@@ -116,7 +116,7 @@ pub fn menu(
 
 fn row(item: &Command, ix: usize, on: bool, typed: &str, pick: Pick, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let (glyph, tint, wash) = if item.name == SIDE {
+    let (glyph, tint, wash) = if item.name == FORK {
         (
             Glyph::MessageSquareReply,
             theme.blue,
@@ -186,6 +186,6 @@ pub fn pill(cx: &App) -> impl IntoElement + use<> {
             h_flex()
                 .gap_1()
                 .child(Icon::new(Glyph::MessageSquareReply).size(px(11.)))
-                .child(SIDE),
+                .child(FORK),
         )
 }
