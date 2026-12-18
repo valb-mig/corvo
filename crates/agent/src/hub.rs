@@ -1,19 +1,24 @@
 use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use agent_client_protocol_schema::v1::{
-    InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
+    Error, ErrorCode, InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
     RequestPermissionRequest, SessionNotification, SessionUpdate, SetSessionConfigOptionResponse,
 };
 use base64::Engine as _;
 use corvo_domain::{AgentSpec, Ask, End, Message, Options, image_mime};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::conn::{Conn, Incoming, lock};
 use crate::map::{self, MODE, Patch};
+
+const LOG_LIMIT: u64 = 4 << 20;
 
 #[derive(Debug)]
 pub enum Event {
@@ -97,6 +102,7 @@ struct Running {
 struct Session {
     agent: String,
     id: Option<String>,
+    cwd: PathBuf,
     loading: bool,
     context: Option<String>,
     queued: Vec<Message>,
@@ -145,6 +151,10 @@ impl Hub {
         }
     }
 
+    pub fn log(&self, agent: &str) -> PathBuf {
+        log(agent)
+    }
+
     pub fn is_open(&self, chat: u64) -> bool {
         lock(&self.shared.state).sessions.contains_key(&chat)
     }
@@ -176,6 +186,7 @@ impl Hub {
                 Session {
                     agent: agent.to_owned(),
                     id: None,
+                    cwd: project.to_path_buf(),
                     loading: false,
                     context,
                     queued: Vec::new(),
@@ -272,7 +283,7 @@ impl Hub {
                     };
                     match result {
                         Ok(_) => shared.emit(Event::Mode { chat, current }),
-                        Err(err) => shared.emit(Event::Notice(err)),
+                        Err(err) => shared.emit(Event::Notice(map::why(&err))),
                     }
                 }),
             );
@@ -285,10 +296,7 @@ impl Hub {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<SetSessionConfigOptionResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<SetSessionConfigOptionResponse>(result);
                 match parsed {
                     Ok(response) => shared.emit(Event::Options {
                         chat,
@@ -406,10 +414,7 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<InitializeResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<InitializeResponse>(result);
                 match parsed {
                     Ok(hello) => {
                         let can = hello.agent_capabilities;
@@ -426,7 +431,9 @@ impl Shared {
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
         let shared = Arc::downgrade(self);
         let agent = spec.id().to_owned();
-        let log = log(spec.id());
+        let log = append(&log(spec.id()))
+            .map(Stdio::from)
+            .unwrap_or_else(|_| Stdio::null());
         Conn::spawn(&program, spec.args(), cwd, &self.hide, log, move |msg| {
             if let Some(shared) = shared.upgrade() {
                 shared.incoming(&agent, msg);
@@ -476,10 +483,7 @@ impl Shared {
                     let Some(shared) = shared.upgrade() else {
                         return;
                     };
-                    let parsed = result.and_then(|value| {
-                        serde_json::from_value::<LoadSessionResponse>(value)
-                            .map_err(|err| err.to_string())
-                    });
+                    let parsed = parse::<LoadSessionResponse>(result);
                     match parsed {
                         Ok(loaded) => {
                             let options = map::options(
@@ -501,10 +505,7 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let parsed = result.and_then(|value| {
-                    serde_json::from_value::<NewSessionResponse>(value)
-                        .map_err(|err| err.to_string())
-                });
+                let parsed = parse::<NewSessionResponse>(result);
                 match parsed {
                     Ok(new) => {
                         let options = map::options(
@@ -601,6 +602,7 @@ impl Shared {
 
     fn send(self: &Arc<Self>, chat: u64, conn: &Arc<Conn>, session: &str, prompt: Vec<Value>) {
         let shared = Arc::downgrade(self);
+        let again = (conn.clone(), session.to_owned(), prompt.clone());
         conn.call(
             "session/prompt",
             json!({ "sessionId": session, "prompt": prompt }),
@@ -608,13 +610,80 @@ impl Shared {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let end = match result.and_then(|value| {
-                    serde_json::from_value::<PromptResponse>(value).map_err(|err| err.to_string())
-                }) {
-                    Ok(response) => map::end(&response.stop_reason),
-                    Err(err) => End::Failed(err),
+                match result {
+                    Err(err) if err.code == ErrorCode::ResourceNotFound => {
+                        let (conn, session, prompt) = again;
+                        shared.revive(chat, &conn, session, prompt, &err);
+                    }
+                    result => shared.finish(chat, result),
+                }
+            }),
+        );
+    }
+
+    fn finish(&self, chat: u64, result: Result<Value, Error>) {
+        let end = match parse::<PromptResponse>(result) {
+            Ok(response) => map::end(&response.stop_reason),
+            Err(why) => End::Failed(why),
+        };
+        self.emit(Event::Ended { chat, end });
+    }
+
+    fn revive(
+        self: &Arc<Self>,
+        chat: u64,
+        conn: &Arc<Conn>,
+        id: String,
+        prompt: Vec<Value>,
+        lost: &Error,
+    ) {
+        let mut state = lock(&self.state);
+        let load = state
+            .sessions
+            .get(&chat)
+            .and_then(|session| state.agents.get(&session.agent))
+            .and_then(|running| running.load);
+        let cwd = match state.sessions.get_mut(&chat) {
+            Some(session) if load == Some(true) && session.id.as_deref() == Some(&id) => {
+                session.loading = true;
+                session.cwd.clone()
+            }
+            _ => {
+                drop(state);
+                self.failed(chat, lost_session(&map::why(lost)));
+                return;
+            }
+        };
+        drop(state);
+        let shared = Arc::downgrade(self);
+        let retry = conn.clone();
+        conn.call(
+            "session/load",
+            json!({ "sessionId": id, "cwd": cwd, "mcpServers": [] }),
+            Box::new(move |result| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
                 };
-                shared.emit(Event::Ended { chat, end });
+                match parse::<LoadSessionResponse>(result) {
+                    Ok(loaded) => {
+                        let options = map::options(
+                            &loaded.config_options.unwrap_or_default(),
+                            loaded.modes.as_ref(),
+                        );
+                        shared.started(chat, id.clone(), options, true);
+                        let shared = Arc::downgrade(&shared);
+                        retry.call(
+                            "session/prompt",
+                            json!({ "sessionId": id, "prompt": prompt }),
+                            Box::new(move |result| {
+                                if let Some(shared) = shared.upgrade() {
+                                    shared.finish(chat, result);
+                                }
+                            }),
+                        );
+                    }
+                    Err(why) => shared.failed(chat, lost_session(&why)),
+                }
             }),
         );
     }
@@ -760,6 +829,16 @@ fn told(context: Option<String>, text: &str) -> String {
     }
 }
 
+fn lost_session(why: &str) -> String {
+    format!("the agent lost this chat's session ({why}); send again to start a new one")
+}
+
+fn parse<T: DeserializeOwned>(result: Result<Value, Error>) -> Result<T, String> {
+    result
+        .map_err(|err| map::why(&err))
+        .and_then(|value| serde_json::from_value(value).map_err(|err| err.to_string()))
+}
+
 fn url(path: &Path) -> String {
     format!("file://{}", path.display())
 }
@@ -768,17 +847,26 @@ fn cancelled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 
-fn log(agent: &str) -> Stdio {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
+fn log(agent: &str) -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .unwrap_or_else(std::env::temp_dir)
         .join("corvo")
-        .join("agents");
-    std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::File::create(dir.join(format!("{agent}.log"))))
-        .map(Stdio::from)
-        .unwrap_or_else(|_| Stdio::null())
+        .join("agents")
+        .join(format!("{agent}.log"))
+}
+
+fn append(path: &Path) -> io::Result<File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    if fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
+        fs::rename(path, path.with_extension("old.log"))?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "--- started by corvo {}", std::process::id())?;
+    Ok(file)
 }
 
 fn find(program: &str) -> Option<PathBuf> {

@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread;
 
+use agent_client_protocol_schema::v1::{Error, ErrorCode};
 use serde_json::{Value, json};
 
-pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
+pub type Reply = Box<dyn FnOnce(Result<Value, Error>) + Send>;
 
 pub enum Incoming {
     Notification {
@@ -74,7 +75,7 @@ impl Conn {
         if self.out.send(msg.to_string()).is_err()
             && let Some(then) = lock(&self.pending).remove(&id)
         {
-            then(Err("the agent stopped".to_owned()));
+            then(Err(stopped()));
         }
     }
 
@@ -95,7 +96,7 @@ impl Conn {
         let _ = self.out.send(msg.to_string());
     }
 
-    fn resolve(&self, id: u64, result: Result<Value, String>) {
+    fn resolve(&self, id: u64, result: Result<Value, Error>) {
         let then = lock(&self.pending).remove(&id);
         if let Some(then) = then {
             then(result);
@@ -105,7 +106,7 @@ impl Conn {
     fn fail_all(&self) {
         let pending: Vec<Reply> = lock(&self.pending).drain().map(|(_, then)| then).collect();
         for then in pending {
-            then(Err("the agent stopped".to_owned()));
+            then(Err(stopped()));
         }
     }
 }
@@ -133,11 +134,7 @@ fn read(conn: Weak<Conn>, stdout: ChildStdout, on: impl Fn(Incoming)) {
             (None, Some(id)) => {
                 let Some(id) = id.as_u64() else { continue };
                 let result = match msg.get("error") {
-                    Some(error) => Err(error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("the agent failed")
-                        .to_owned()),
+                    Some(error) => Err(fault(error)),
                     None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
                 };
                 if let Some(conn) = conn.upgrade() {
@@ -174,6 +171,16 @@ pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn fault(error: &Value) -> Error {
+    serde_json::from_value(error.clone()).unwrap_or_else(|_| {
+        Error::new(ErrorCode::InternalError.into(), "the agent failed").data(error.clone())
+    })
+}
+
+fn stopped() -> Error {
+    Error::new(ErrorCode::InternalError.into(), "the agent stopped")
 }
 
 fn broken() -> io::Error {

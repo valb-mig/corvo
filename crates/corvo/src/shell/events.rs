@@ -110,10 +110,19 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let chats::Event::Type(dir, line) = event;
-        self.terminals
-            .update(cx, |terminals, cx| terminals.draft(dir, line, window, cx));
-        self.show_terminal(window, cx);
+        match event {
+            chats::Event::Type(dir, line) => {
+                self.terminals
+                    .update(cx, |terminals, cx| terminals.draft(dir, line, window, cx));
+                self.show_terminal(window, cx);
+            }
+            chats::Event::Open(path) => {
+                if self.scene.is(Over::Chat) {
+                    self.close_chat(window, cx);
+                }
+                self.code.update(cx, |code, cx| code.open(path, window, cx));
+            }
+        }
     }
 
     pub(super) fn on_git(

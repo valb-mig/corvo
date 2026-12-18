@@ -246,6 +246,79 @@ fn a_lost_session_starts_anew_and_is_told() {
     assert!(text.contains("You are joining"));
 }
 
+fn ended(events: &mut UnboundedReceiver<Event>) -> End {
+    loop {
+        if let Event::Ended { end, .. } = next(events) {
+            return end;
+        }
+    }
+}
+
+#[test]
+fn a_session_the_agent_lost_loads_back_and_the_message_goes_through() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "evict");
+    assert_eq!(ended(&mut events), End::Done);
+    hub.prompt(1, "again");
+    let Event::Ready { session, .. } = next(&mut events) else {
+        panic!("not loaded back");
+    };
+    assert_eq!(session, "s1");
+    assert_eq!(reply(&mut events), "echo: again");
+    assert_eq!(ended(&mut events), End::Done);
+}
+
+#[test]
+fn a_lost_session_the_agent_cannot_load_is_let_go() {
+    let (hub, mut events) = fake(&["--no-load"]);
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "evict");
+    assert_eq!(ended(&mut events), End::Done);
+    hub.prompt(1, "again");
+    let End::Failed(why) = ended(&mut events) else {
+        panic!("not failed");
+    };
+    assert!(why.contains("lost this chat's session"), "{why}");
+    assert!(why.contains("s1"), "{why}");
+    assert!(!hub.is_open(1));
+}
+
+#[test]
+fn a_failure_says_what_the_agent_sent_with_it() {
+    let (hub, mut events) = hub();
+    hub.open(1, "fake", &project(), None, None);
+    hub.prompt(1, "overload");
+    assert_eq!(
+        ended(&mut events),
+        End::Failed("Internal error: the model is overloaded".to_owned())
+    );
+}
+
+#[test]
+fn the_agent_log_keeps_every_run() {
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_agent.py");
+    let fake = fake.to_string_lossy().into_owned();
+    let spec = AgentSpec::new("logged", "Logged", "python3", &["-I", &fake], "");
+    let (first, _) = start(spec.clone());
+    let log = first.log("logged");
+    let _ = std::fs::remove_file(&log);
+    first.warm("logged", &project());
+    let (second, _) = start(spec);
+    second.warm("logged", &project());
+    let runs = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("--- started by corvo")
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while runs() < 2 {
+        assert!(Instant::now() < deadline, "the log lost a run");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn an_agent_whose_own_program_is_missing_is_not_there() {
     let (hub, _) = start(
